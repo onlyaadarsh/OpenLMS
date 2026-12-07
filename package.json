@@ -1,0 +1,29 @@
+{
+  "name": "openlms",
+  "version": "0.1.0",
+  "private": true,
+  "description": "OpenLMS — Open-source customizable Learning Management System monorepo",
+  "license": "MIT",
+  "packageManager": "pnpm@10.26.2",
+  "scripts": {
+    "dev": "turbo run dev",
+    "dev:api": "pnpm --filter @openlms/api run dev",
+    "dev:web": "pnpm --filter @openlms/web run dev",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "format": "prettier --write \"apps/**/*.{ts,tsx,js,mjs,json}\" \"packages/**/*.{ts,tsx,json}\""
+  },
+  "devDependencies": {
+    "prettier": "^2.8.8",
+    "turbo": "^2.3.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@nestjs/core",
+      "bcrypt",
+      "sharp"
+    ]
+  }
+}
