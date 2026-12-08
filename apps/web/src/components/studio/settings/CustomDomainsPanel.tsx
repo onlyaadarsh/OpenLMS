@@ -1,0 +1,382 @@
+'use client';
+
+import React, { useState } from 'react';
+import {
+  CheckCircle2,
+  Copy,
+  Globe,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  Star,
+  Trash2,
+} from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { buildTenantClientHeaders } from '@/lib/client/tenant-client';
+
+export interface StudioDomainRecord {
+  _id: string;
+  host: string;
+  type: 'subdomain' | 'custom';
+  is_primary: boolean;
+  verification_token?: string;
+  dns_verified: boolean;
+  ssl_status: string;
+}
+
+export function CustomDomainsPanel({
+  tenantSlug,
+  domains,
+  cnameTarget,
+  onReload,
+}: {
+  tenantSlug: string;
+  domains: StudioDomainRecord[];
+  cnameTarget: string;
+  onReload: () => Promise<void>;
+}) {
+  const [newHost, setNewHost] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  const handleCopy = async (key: string, text: string) => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      await navigator.clipboard.writeText(text).catch(() => undefined);
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey(null), 1600);
+    }
+  };
+
+  const handleAddDomain = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setMessage(null);
+    setAdding(true);
+
+    try {
+      const res = await fetch('/api/v1/tenants/current/domains', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          ...buildTenantClientHeaders(tenantSlug),
+        },
+        body: JSON.stringify({
+          host: newHost.trim().toLowerCase(),
+          isPrimary: false,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.message || 'Unable to register custom domain.');
+        return;
+      }
+      setNewHost('');
+      setMessage(
+        `Registered ${data.domain?.host}. Add the CNAME and TXT records below, then click Verify DNS.`,
+      );
+      await onReload();
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  const handleVerify = async (domainId: string) => {
+    setBusyId(domainId);
+    setError(null);
+    setMessage(null);
+    try {
+      const res = await fetch(
+        `/api/v1/tenants/current/domains/${domainId}/verify`,
+        {
+          method: 'POST',
+          credentials: 'include',
+          headers: buildTenantClientHeaders(tenantSlug),
+        },
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.message || 'DNS TXT verification failed.');
+        return;
+      }
+      setMessage(`DNS verified! SSL status active for ${data.domain?.host}.`);
+      await onReload();
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleSetPrimary = async (domainId: string) => {
+    setBusyId(domainId);
+    setError(null);
+    setMessage(null);
+    try {
+      const res = await fetch(
+        `/api/v1/tenants/current/domains/${domainId}/primary`,
+        {
+          method: 'POST',
+          credentials: 'include',
+          headers: buildTenantClientHeaders(tenantSlug),
+        },
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.message || 'Unable to set primary domain.');
+        return;
+      }
+      setMessage(`Updated primary domain to ${data.primaryDomain?.host}.`);
+      await onReload();
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDelete = async (domainId: string) => {
+    setBusyId(domainId);
+    setError(null);
+    setMessage(null);
+    try {
+      const res = await fetch(`/api/v1/tenants/current/domains/${domainId}`, {
+        method: 'DELETE',
+        credentials: 'include',
+        headers: buildTenantClientHeaders(tenantSlug),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.message || 'Unable to delete domain.');
+        return;
+      }
+      setMessage('Removed custom domain.');
+      await onReload();
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const caddySnippet = `{
+  on_demand_tls {
+    ask http://api:4000/api/v1/tenants/domains/tls-check
+  }
+}
+
+:443 {
+  tls {
+    on_demand
+  }
+  reverse_proxy web:3000
+}`;
+
+  return (
+    <div className="space-y-6">
+      <Card>
+        <CardHeader>
+          <div className="flex items-center gap-2">
+            <Globe className="h-5 w-5 text-primary" />
+            <CardTitle className="text-base">
+              White-Label Custom Domains &amp; DNS
+            </CardTitle>
+          </div>
+          <CardDescription>
+            Connect your own academy domain (for example{' '}
+            <code>learn.yourcompany.com</code>) with CNAME routing and TXT
+            ownership verification.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-5">
+          <form onSubmit={handleAddDomain} className="flex flex-wrap gap-2">
+            <div className="flex-1 min-w-[220px]">
+              <Label htmlFor="customDomainInput" className="sr-only">
+                Custom Domain Hostname
+              </Label>
+              <Input
+                id="customDomainInput"
+                required
+                value={newHost}
+                onChange={(e) => setNewHost(e.target.value)}
+                placeholder="learn.yourcompany.com"
+              />
+            </div>
+            <Button type="submit" disabled={adding}>
+              <Plus className="mr-1.5 h-4 w-4" />
+              {adding ? 'Adding...' : 'Add Custom Domain'}
+            </Button>
+          </form>
+
+          {error ? (
+            <p className="text-xs text-destructive" role="alert">
+              {error}
+            </p>
+          ) : null}
+
+          {message ? (
+            <p className="flex items-center gap-1.5 text-xs text-emerald-700">
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              {message}
+            </p>
+          ) : null}
+
+          <div className="space-y-3">
+            {domains.map((domain) => (
+              <div
+                key={domain._id}
+                className="space-y-3 rounded-lg border border-border p-4 text-sm"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-xs font-semibold text-foreground">
+                      {domain.host}
+                    </span>
+                    <Badge variant="outline" className="uppercase">
+                      {domain.type}
+                    </Badge>
+                    {domain.is_primary ? (
+                      <Badge variant="default">Primary</Badge>
+                    ) : null}
+                    <Badge
+                      variant={domain.dns_verified ? 'secondary' : 'outline'}
+                    >
+                      {domain.dns_verified ? 'DNS Verified' : 'Pending DNS'}
+                    </Badge>
+                    <Badge variant="muted">SSL: {domain.ssl_status}</Badge>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {!domain.dns_verified ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={busyId === domain._id}
+                        onClick={() => handleVerify(domain._id)}
+                      >
+                        <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+                        Verify DNS
+                      </Button>
+                    ) : null}
+
+                    {domain.dns_verified && !domain.is_primary ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={busyId === domain._id}
+                        onClick={() => handleSetPrimary(domain._id)}
+                      >
+                        <Star className="mr-1.5 h-3.5 w-3.5" />
+                        Set Primary
+                      </Button>
+                    ) : null}
+
+                    {domain.type === 'custom' && !domain.is_primary ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="text-destructive"
+                        disabled={busyId === domain._id}
+                        onClick={() => handleDelete(domain._id)}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
+
+                {domain.type === 'custom' && !domain.dns_verified ? (
+                  <div className="grid gap-3 rounded-md border border-border/70 bg-muted/30 p-3 text-xs sm:grid-cols-2">
+                    <div>
+                      <p className="font-semibold text-foreground">
+                        1. Add CNAME Record
+                      </p>
+                      <p className="mt-1 text-muted-foreground">
+                        Host: <code>{domain.host}</code>
+                      </p>
+                      <div className="mt-1 flex items-center gap-1.5">
+                        <span>Target:</span>
+                        <code className="font-mono">{cnameTarget}</code>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleCopy(`cname-${domain._id}`, cnameTarget)
+                          }
+                          className="text-primary hover:underline"
+                        >
+                          <Copy className="h-3 w-3" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {domain.verification_token ? (
+                      <div>
+                        <p className="font-semibold text-foreground">
+                          2. Add TXT Ownership Record
+                        </p>
+                        <p className="mt-1 text-muted-foreground">
+                          Host: <code>_openlms.{domain.host}</code>
+                        </p>
+                        <div className="mt-1 flex items-center gap-1.5">
+                          <code className="truncate font-mono">
+                            {domain.verification_token}
+                          </code>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleCopy(
+                                `txt-${domain._id}`,
+                                domain.verification_token!,
+                              )
+                            }
+                            className="text-primary hover:underline"
+                          >
+                            <Copy className="h-3 w-3" />
+                          </button>
+                        </div>
+                        {copiedKey ? (
+                          <span className="text-[11px] text-primary">
+                            Copied
+                          </span>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="h-5 w-5 text-primary" />
+            <CardTitle className="text-base">
+              Self-Hosted On-Demand TLS (Caddy)
+            </CardTitle>
+          </div>
+          <CardDescription>
+            Automated HTTPS certificate issuance gated by OpenLMS&#39;s cached{' '}
+            <code>/api/v1/tenants/domains/tls-check</code> endpoint.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <pre className="overflow-x-auto rounded-lg border border-border bg-muted/40 p-4 font-mono text-xs text-foreground">
+            {caddySnippet}
+          </pre>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

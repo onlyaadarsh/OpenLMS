@@ -5,7 +5,6 @@ import {
   NestInterceptor,
 } from '@nestjs/common';
 import { Observable } from 'rxjs';
-import { tap } from 'rxjs/operators';
 import { RequestContext } from '../context/requestContext';
 
 @Injectable()
@@ -14,17 +13,13 @@ export class RequestContextInterceptor implements NestInterceptor {
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<any> {
     const request = context.switchToHttp().getRequest();
-
-    // After auth guard runs, user may be attached here
     const store = this.contextService.getAll();
+
     if (store && request.user) {
       store.user = request.user;
+      store.actor = request.user;
     }
 
-    return next.handle().pipe(
-      tap(() => {
-        // you can also enrich logs here
-      }),
-    );
+    return next.handle();
   }
 }

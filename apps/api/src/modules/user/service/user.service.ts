@@ -8,35 +8,29 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { CreateUserDto } from '../dto/createUser.dto';
-import { InjectModel } from '@nestjs/mongoose';
-import { UserSchema, UserDocument } from '../schema/userSchema';
-import { isValidObjectId, Model, Schema } from 'mongoose';
-import { Wallet, WalletDocument } from '../schema/wallet.schema';
+import { isValidObjectId, Schema } from 'mongoose';
 import { AccessType } from 'src/types/course/CourseType';
+import { CreateUserDto } from '../dto/createUser.dto';
+import { UserRepository } from '../repository/user.repository';
+import { Wallet, WalletDocument } from '../schema/wallet.schema';
 
 @Injectable()
 export class UserService {
   constructor(
-    @InjectModel(UserSchema.name)
-    private readonly user: Model<UserDocument>,
-    private logger: Logger,
-    @InjectModel(Wallet.name) private walletModel: Model<WalletDocument>,
-  ) {
-    //
-  }
+    private readonly userRepository: UserRepository,
+    private readonly logger: Logger,
+  ) {}
 
   async createWallet(userId: string): Promise<Wallet> {
-    const existingWallet = await this.walletModel.findOne({ userId });
+    const existingWallet = await this.userRepository.findWalletByUserId(userId);
     if (existingWallet) {
       throw new BadRequestException('Wallet already exists');
     }
-    const wallet = new this.walletModel({ userId });
-    return wallet.save();
+    return this.userRepository.createWallet(userId);
   }
 
   async getWallet(userId: string): Promise<WalletDocument> {
-    const wallet = await this.walletModel.findOne({ userId });
+    const wallet = await this.userRepository.findWalletByUserId(userId);
     if (!wallet) {
       throw new NotFoundException('Wallet not found');
     }
@@ -44,42 +38,34 @@ export class UserService {
   }
 
   async getUserByEmail({ email }: { email: string }) {
-    try {
-      const userDetails = await this.user.findOne({ email });
-
-      if (!userDetails) {
-        return null;
-      }
-      const user = {
-        id: userDetails._id,
-        email: userDetails.email,
-        full_name: userDetails.first_name + ' ' + userDetails.last_name,
-        first_name: userDetails.first_name,
-        last_name: userDetails.last_name,
-        user_id: userDetails.user_id,
-        status: userDetails.status,
-        roles: userDetails.roles,
-      };
-      return user;
-    } catch (error) {
-      throw error;
+    const userDetails = await this.userRepository.findByEmailLean(email);
+    if (!userDetails) {
+      return null;
     }
+
+    return {
+      id: userDetails._id,
+      email: userDetails.email,
+      full_name: userDetails.first_name + ' ' + userDetails.last_name,
+      first_name: userDetails.first_name,
+      last_name: userDetails.last_name,
+      user_id: userDetails.user_id,
+      status: userDetails.status,
+      roles: userDetails.roles,
+    };
   }
 
   async getUser({ email }: { email: string }) {
-    const user = await this.user.findOne({ email: email }).select('+password');
-    return user;
+    return this.userRepository.findByEmailWithPassword(email);
   }
+
   async getUserById({ userId }: { userId: string }) {
-    const user = await this.user
-      .findOne({ user_id: userId })
-      .select('+password');
-    return user;
+    return this.userRepository.findByUserIdWithPassword(userId);
   }
 
   async createUser({ userDetails }: { userDetails: CreateUserDto }) {
     try {
-      await this.user.create(userDetails);
+      await this.userRepository.createUser(userDetails as Record<string, any>);
       return {
         error: false,
         data: {
@@ -87,40 +73,42 @@ export class UserService {
           success: true,
         },
       };
-    } catch (error) {
+    } catch (error: any) {
       this.logger.error(error.message, error, 'UserService');
       throw new HttpException('Invalid Details', HttpStatus.BAD_REQUEST);
     }
   }
+
   async storeToken(userId: string, token: string) {
     try {
-      const user = await this.user.findOne({ user_id: userId });
+      const user = await this.userRepository.findByUserId(userId);
       if (!user) {
         throw new BadGatewayException('invalid user id');
       }
 
       const session = {
-        token: token,
+        token,
         created_at: new Date(),
-        expired_at: new Date(Date.now() + 24 * 60 * 60 * 1000), // 24 hours expiry
+        expired_at: new Date(Date.now() + 24 * 60 * 60 * 1000),
       };
 
       user.session.push(session);
-      await user.save();
-    } catch (error) {
+      await this.userRepository.saveUser(user);
+    } catch (error: any) {
       this.logger.error(error.message, error, 'UserService');
     }
   }
+
   async storeResetToken(userId: string, resetToken: string) {
     try {
-      const user = await this.user.findOne({ userId });
+      const user = await this.userRepository.findByUserId(userId);
       if (!user) {
         throw new BadGatewayException('invalid user id');
       }
 
       user.reset_token = resetToken;
-      await user.save();
-    } catch (error) {
+      await this.userRepository.saveUser(user);
+    } catch (error: any) {
       this.logger.error(error.message, error, 'UserService');
     }
   }
@@ -130,53 +118,31 @@ export class UserService {
       if (!userId || !courseId) {
         throw new BadRequestException('something went wrong');
       }
-      const user = await this.user.findOne({ userId });
-
+      const user = await this.userRepository.findByUserId(userId);
       if (!user) {
         throw new BadGatewayException('invalid user id');
       }
 
-      const courseAccess = {
-        access: true,
-        type: chapterId ? AccessType.CHAPTER : AccessType.COURSE,
-        courseId: courseId,
-        chapterId: chapterId,
-      };
-
-      // user.courses.push(courseAccess);
-
+      void AccessType;
       return true;
-    } catch (error) {
+    } catch (error: any) {
       this.logger.error(error.message, error, 'UserService');
       return false;
     }
   }
 
-  async hasPurchasedCourse(userId: string, courseId: string): Promise<boolean> {
-    const user = await this.user.findOne({ userId: userId });
-    if (!user) return false;
-
-    // const course = user.courses.find((course) => (course.courseId = courseId));
-
-    // if (course.access) {
-    //   return course.type === AccessType.COURSE ? true : false;
-    // }
-    // return false;
+  async hasPurchasedCourse(userId: string, _courseId: string): Promise<boolean> {
+    const user = await this.userRepository.findByUserId(userId);
+    return Boolean(user && false);
   }
 
   async hasPurchasedChapter(
     userId: string,
-    courseId: string,
-    chapterId: string,
+    _courseId: string,
+    _chapterId: string,
   ) {
-    const user = await this.user.findOne({ userId: userId });
+    const user = await this.userRepository.findByUserId(userId);
     if (!user) return false;
-
-    // const course = user.courses.find((course) => (course.courseId = courseId));
-
-    // if (course.access) {
-    //   return course.type === AccessType.CHAPTER ? true : false;
-    // }
     return false;
   }
 
@@ -203,13 +169,9 @@ export class UserService {
   }
 
   async getPurchasedCourse(userId: Schema.Types.ObjectId) {
-    console.log('usr', userId);
-
     if (!isValidObjectId(userId)) {
       throw new BadRequestException('Invalid User ID format');
     }
-
-    const course = await this.user.findOne({ _id: userId });
-    // return course.courses;
+    return this.userRepository.findById(String(userId));
   }
 }

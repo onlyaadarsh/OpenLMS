@@ -18,40 +18,40 @@ export interface SessionType {
 export class UserSchema {
   @Prop({
     unique: true,
-    min: 4,
-    max: 20,
     trim: true,
     required: true,
-    default: uuidv4(),
+    default: () => uuidv4(),
   })
   user_id: string;
 
   @Prop({
-    min: 3,
-    max: 30,
+    min: 2,
+    max: 60,
     required: true,
+    trim: true,
   })
   first_name: string;
 
   @Prop({
-    min: 3,
-    max: 30,
+    min: 1,
+    max: 60,
     required: true,
+    trim: true,
   })
   last_name: string;
 
   @Prop({
-    max: 30,
+    max: 120,
     required: true,
     unique: true,
+    lowercase: true,
+    trim: true,
   })
   email: string;
 
   @Prop({
     required: false,
     select: 0,
-    min: [7, 'password must be a 7 char long'],
-    max: [23, 'password is not more then 23 char long'],
   })
   password: string;
 
@@ -91,6 +91,9 @@ export class UserSchema {
   })
   is_deleted: boolean;
 
+  @Prop({ default: false })
+  is_super_admin: boolean;
+
   @Prop()
   is_admin: boolean;
 
@@ -99,9 +102,7 @@ export class UserSchema {
   })
   is_creator: boolean;
 
-  @Prop({
-    default: '',
-  })
+  @Prop()
   last_login?: Date;
 
   @Prop([
@@ -125,13 +126,14 @@ export class UserSchema {
 
   @Prop({
     enum: AuthProvider,
+    default: AuthProvider.LOCAL,
   })
   provider: string;
 }
 
 export const userSchema = SchemaFactory.createForClass(UserSchema);
 userSchema.pre('save', async function (next) {
-  if (this.password) {
+  if (this.isModified('password') && this.password) {
     this.password = await hash(this.password, 10);
   }
   next();

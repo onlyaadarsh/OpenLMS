@@ -1,128 +1,98 @@
-import { CourseType, Role } from '@openlms/types';
+import Link from 'next/link';
+import { THEME_PRESETS, ThemePresetId } from '@openlms/theme';
 import { ApiStatusBadge } from '@/components/ApiStatusBadge';
-
-const sampleCategories = [
-  'Management & Leadership',
-  'Finance & Operations',
-  'Design & Creative Arts',
-  'Soft Skills & Communication',
-  'Software & Engineering',
-  'Healthcare & Compliance',
-];
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
 export default function HomePage() {
   const apiDocsUrl =
-    (process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, '') || 'http://localhost:4000') +
-    '/api';
+    (process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, '') ||
+      'http://localhost:4000') + '/api';
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-5xl flex-col justify-between px-6 py-16">
+    <main className="mx-auto flex min-h-screen max-w-6xl flex-col justify-between px-6 py-14">
       <div className="space-y-12">
-        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-6">
+        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-6">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-900 text-sm font-bold text-white">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-sm font-bold text-primary-foreground">
               OL
             </div>
             <div>
-              <h1 className="text-lg font-semibold tracking-tight text-slate-900">
-                OpenLMS
-              </h1>
-              <p className="text-xs text-slate-500">
-                Open-Source &amp; Customizable LMS
+              <h1 className="text-lg font-semibold text-foreground">OpenLMS</h1>
+              <p className="text-xs text-muted-foreground">
+                Open-Source Multi-Tenant White-Label LMS
               </p>
             </div>
           </div>
-          <ApiStatusBadge />
+          <div className="flex items-center gap-3">
+            <ApiStatusBadge />
+            <Button asChild size="sm">
+              <Link href="/onboarding">Launch an Academy</Link>
+            </Button>
+          </div>
         </header>
 
         <section className="space-y-5">
-          <span className="inline-block rounded-md bg-slate-900/5 px-3 py-1 text-xs font-medium text-slate-700">
-            Monorepo Workspace Ready
-          </span>
-          <h2 className="max-w-3xl text-4xl font-bold tracking-tight text-slate-900 sm:text-5xl">
-            Build learning experiences for every discipline — not just tech.
+          <Badge variant="secondary">Customization-First LMS Platform</Badge>
+          <h2 className="max-w-3xl font-heading text-4xl font-bold tracking-tight text-foreground sm:text-5xl">
+            Build and white-label learning academies for every discipline.
           </h2>
-          <p className="max-w-2xl text-base leading-relaxed text-slate-600">
-            OpenLMS is designed to be modular, extensible, and easy to integrate.
-            Launch structured courses across management, business, arts, compliance,
-            or engineering using a shared TypeScript monorepo powered by Next.js,
-            NestJS, and MongoDB.
+          <p className="max-w-2xl text-base leading-relaxed text-muted-foreground">
+            OpenLMS enables creators, coaching institutes, and organizations to
+            run courses across management, finance, compliance, design, or
+            engineering with runtime CSS theming, WCAG contrast guardrails, and
+            isolated tenant routing.
           </p>
           <div className="flex flex-wrap gap-3 pt-2">
-            <a
-              href={apiDocsUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-slate-800"
-            >
-              Open API Swagger Docs
-            </a>
-            <span className="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-600">
-              Web: <code className="font-mono text-slate-900">apps/web</code> · API:{' '}
-              <code className="font-mono text-slate-900">apps/api</code>
-            </span>
+            <Button asChild size="lg">
+              <Link href="/onboarding">Create Your Workspace</Link>
+            </Button>
+            <Button asChild variant="outline" size="lg">
+              <a href={apiDocsUrl} target="_blank" rel="noreferrer">
+                Open API Swagger Docs
+              </a>
+            </Button>
           </div>
         </section>
 
-        <section className="grid gap-6 sm:grid-cols-3">
-          <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <h3 className="text-sm font-semibold text-slate-900">
-              Any Course Domain
-            </h3>
-            <p className="mt-2 text-sm text-slate-600">
-              Designed beyond technical tutorials so organizations and educators can
-              teach any subject.
-            </p>
-            <ul className="mt-3 flex flex-wrap gap-1.5">
-              {sampleCategories.slice(0, 4).map((category) => (
-                <li
-                  key={category}
-                  className="rounded-md bg-slate-100 px-2 py-0.5 text-xs text-slate-700"
-                >
-                  {category}
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <h3 className="text-sm font-semibold text-slate-900">
-              Shared Workspace Types
-            </h3>
-            <p className="mt-2 text-sm text-slate-600">
-              Frontend and backend share contracts via{' '}
-              <code className="font-mono text-xs">@openlms/types</code>.
-            </p>
-            <div className="mt-3 space-y-1 text-xs text-slate-600">
-              <p>
-                Access modes:{' '}
-                <code className="font-mono text-slate-900">
-                  {Object.values(CourseType).join(', ')}
-                </code>
-              </p>
-              <p>
-                RBAC roles:{' '}
-                <code className="font-mono text-slate-900">
-                  {Object.values(Role).join(', ')}
-                </code>
-              </p>
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <h3 className="text-sm font-semibold text-slate-900">
-              NestJS + MongoDB Core
-            </h3>
-            <p className="mt-2 text-sm text-slate-600">
-              Existing authentication, RBAC, courses, chapters, quizzes, payments,
-              and storage modules preserved in <code className="font-mono text-xs">apps/api</code>.
-            </p>
+        <section className="space-y-4">
+          <h3 className="font-heading text-xl font-semibold text-foreground">
+            Included Theme &amp; Domain Presets
+          </h3>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {(Object.keys(THEME_PRESETS) as ThemePresetId[]).map((presetId) => {
+              const preset = THEME_PRESETS[presetId];
+              return (
+                <Card key={presetId}>
+                  <CardHeader>
+                    <div className="flex items-center justify-between">
+                      <CardTitle className="text-base">{preset.label}</CardTitle>
+                      <span
+                        className="h-4 w-4 rounded-full border border-border"
+                        style={{
+                          backgroundColor: `hsl(${preset.lightPrimary})`,
+                        }}
+                      />
+                    </div>
+                  </CardHeader>
+                  <CardContent>
+                    <p className="text-xs text-muted-foreground">
+                      {preset.description}
+                    </p>
+                    <p className="mt-3 font-mono text-[11px] text-foreground">
+                      {preset.headingFont} / {preset.bodyFont}
+                    </p>
+                  </CardContent>
+                </Card>
+              );
+            })}
           </div>
         </section>
       </div>
 
-      <footer className="mt-16 border-t border-slate-200 pt-6 text-xs text-slate-500">
-        OpenLMS Monorepo · Next.js App Router + NestJS + Mongoose
+      <footer className="mt-16 border-t border-border pt-6 text-xs text-muted-foreground">
+        OpenLMS Monorepo · Next.js 15 + Tailwind CSS + Radix UI + NestJS + MongoDB + Redis
       </footer>
     </main>
   );

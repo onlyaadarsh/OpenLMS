@@ -12,16 +12,30 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
-
-import { AuthService } from '../service/auth.service';
-import { GoogleOauthGuard, LocalAdminAuthGuard } from '../strategy/authGard';
+import { ConfigService } from '@nestjs/config';
+import { ApiTags } from '@nestjs/swagger';
+import { AuthenticatedActor } from '@openlms/types';
 import { Request, Response } from 'express';
+import { z } from 'zod';
+import { CurrentActor } from 'src/modules/common/decorators/current-actor.decorator';
 import { UserService } from 'src/modules/user/service/user.service';
 import { AuthProvider } from 'src/types/auth/userEnum.types';
 import { GoogleUser } from 'src/types/auth/userType';
-import { ConfigService } from '@nestjs/config';
-import { ApiTags } from '@nestjs/swagger';
+import { ZodValidationPipe } from 'src/validation/zod-validation.pipe';
 import { LoginDto } from '../dto/auth.dto';
+import { AuthService } from '../service/auth.service';
+import {
+  GoogleOauthGuard,
+  JwtAuthGuard,
+  LocalAdminAuthGuard,
+} from '../strategy/authGard';
+
+const RegisterSchema = z.object({
+  firstName: z.string().trim().min(2).max(60),
+  lastName: z.string().trim().min(1).max(60),
+  email: z.string().trim().email(),
+  password: z.string().min(7).max(64),
+});
 
 @ApiTags('Auth')
 @Controller('auth')
@@ -33,17 +47,50 @@ export class AuthController {
     private readonly logger: Logger,
   ) {}
 
+  @Post('/register')
+  async register(
+    @Body(new ZodValidationPipe(RegisterSchema))
+    payload: z.infer<typeof RegisterSchema>,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = await this.authService.register(payload);
+    res.cookie('access_token', result.access_token, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+      maxAge: 24 * 60 * 60 * 1000,
+    });
+    return result;
+  }
+
   @Post('/login')
-  login(@Body() payload: LoginDto) {
-    return this.authService.login(payload.email, payload.password);
+  async login(
+    @Body() payload: LoginDto,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = await this.authService.login(payload.email, payload.password);
+    res.cookie('access_token', result.access_token, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+      maxAge: 24 * 60 * 60 * 1000,
+    });
+    return result;
+  }
+
+  @Get('/me')
+  @UseGuards(JwtAuthGuard)
+  me(@CurrentActor() actor: AuthenticatedActor) {
+    return this.authService.getCurrentProfile(actor);
   }
 
   @Put('/refresh-token')
+  @UseGuards(JwtAuthGuard)
   refreshToken(
     @Req() req: Request,
     @Headers('authorization') authorization: string,
   ) {
-    if (!authorization) {
+    if (!authorization && !req.cookies?.access_token) {
       throw new BadRequestException('Token not found');
     }
     if (!req.user || !req.user['email']) {
@@ -72,7 +119,7 @@ export class AuthController {
   @Get('/google')
   @UseGuards(GoogleOauthGuard)
   async auth() {
-    //
+    // Redirects via GoogleStrategy
   }
 
   @Get('google/redirect')
@@ -94,7 +141,7 @@ export class AuthController {
             first_name: firstName,
             last_name: lastName,
             is_email_verified: emailVerified,
-            email: email,
+            email,
             password: null,
             profile_picture_url: profilePicture,
           };
@@ -104,9 +151,10 @@ export class AuthController {
         const token = await this.authService.signedPayload(req.user);
 
         res.cookie('access_token', token, {
-          maxAge: 24 * 60 * 60 * 1000, // 24 hours
-          sameSite: true,
-          secure: false,
+          httpOnly: true,
+          maxAge: 24 * 60 * 60 * 1000,
+          sameSite: 'lax',
+          secure: process.env.NODE_ENV === 'production',
         });
 
         return res.redirect(redirectURI ?? '/api/v1');
@@ -118,7 +166,7 @@ export class AuthController {
   }
 
   @Get('logout')
-  logout(@Req() req: Request, @Res() res: Response) {
+  logout(@Res() res: Response) {
     res.clearCookie('access_token');
     return res.json({
       success: true,
@@ -136,9 +184,10 @@ export class AuthController {
     const token = await this.authService.signedPayload(auth);
 
     res.cookie('access_token', token, {
+      httpOnly: true,
       maxAge: 2592000000,
-      sameSite: true,
-      secure: false,
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
     });
 
     res.status(200).json({

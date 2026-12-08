@@ -1,0 +1,296 @@
+'use client';
+
+import React, { useCallback, useEffect, useState } from 'react';
+import { Mail, RefreshCw, Send } from 'lucide-react';
+import { EmailTemplateType, type EmailThemeConfig } from '@openlms/types';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { buildTenantClientHeaders } from '@/lib/client/tenant-client';
+
+interface EmailLogItem {
+  _id: string;
+  recipient_email: string;
+  template_type: string;
+  subject: string;
+  status: string;
+  createdAt: string;
+}
+
+export function EmailDesignerPanel({
+  tenantSlug,
+  emailTheme,
+  onChange,
+}: {
+  tenantSlug: string;
+  emailTheme: EmailThemeConfig;
+  onChange: (next: EmailThemeConfig) => void;
+}) {
+  const [templateType, setTemplateType] = useState<EmailTemplateType>(
+    EmailTemplateType.CERTIFICATE_EARNED,
+  );
+  const [preview, setPreview] = useState<{
+    subject: string;
+    html: string;
+  } | null>(null);
+  const [logs, setLogs] = useState<EmailLogItem[]>([]);
+  const [testEmailTo, setTestEmailTo] = useState('');
+  const [sendingTest, setSendingTest] = useState(false);
+  const [testNotice, setTestNotice] = useState<string | null>(null);
+
+  const loadPreviewAndLogs = useCallback(async () => {
+    const headers = buildTenantClientHeaders(tenantSlug);
+    const [previewRes, logsRes] = await Promise.all([
+      fetch('/api/v1/notifications/preview', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          ...headers,
+        },
+        body: JSON.stringify({
+          type: templateType,
+          recipientName: 'Ada Lovelace',
+          courseTitle: 'Executive Systems Architecture',
+          amountLabel: '$99.00',
+          credentialId: 'OLMS-DEMO-2026',
+        }),
+      }),
+      fetch('/api/v1/notifications/logs', {
+        credentials: 'include',
+        headers,
+        cache: 'no-store',
+      }),
+    ]);
+
+    if (previewRes.ok) {
+      const data = await previewRes.json().catch(() => null);
+      if (data?.html) setPreview(data);
+    }
+    if (logsRes.ok) {
+      const data = await logsRes.json().catch(() => []);
+      setLogs(Array.isArray(data) ? data : []);
+    }
+  }, [templateType, tenantSlug]);
+
+  useEffect(() => {
+    loadPreviewAndLogs();
+  }, [loadPreviewAndLogs]);
+
+  const handleSendTest = async () => {
+    setSendingTest(true);
+    setTestNotice(null);
+    try {
+      const res = await fetch('/api/v1/notifications/test-email', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          ...buildTenantClientHeaders(tenantSlug),
+        },
+        body: JSON.stringify({
+          type: templateType,
+          toEmail: testEmailTo.trim() || undefined,
+          recipientName: 'Ada Lovelace',
+          courseTitle: 'Executive Systems Architecture',
+          amountLabel: '$99.00',
+          credentialId: 'OLMS-DEMO-2026',
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setTestNotice(
+          `Logged test "${templateType}" email (status: ${data.status}).`,
+        );
+        await loadPreviewAndLogs();
+      } else {
+        setTestNotice(data.message || 'Unable to send test email.');
+      }
+    } finally {
+      setSendingTest(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="grid gap-6 lg:grid-cols-12">
+        <Card className="lg:col-span-5">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Mail className="h-4 w-4 text-primary" />
+              Email Branding Settings
+            </CardTitle>
+            <CardDescription>
+              Published theme branding &amp; footer apply automatically to
+              Welcome, Receipt, and Certificate emails.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="space-y-1.5">
+              <Label>Reply-To Support Email</Label>
+              <Input
+                type="email"
+                value={emailTheme.replyToEmail || ''}
+                onChange={(e) =>
+                  onChange({
+                    ...emailTheme,
+                    replyToEmail: e.target.value.trim() || undefined,
+                  })
+                }
+                placeholder="support@academy.com"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>Header Background Color Override</Label>
+              <Input
+                value={emailTheme.headerBackgroundColor || ''}
+                onChange={(e) =>
+                  onChange({
+                    ...emailTheme,
+                    headerBackgroundColor: e.target.value.trim() || undefined,
+                  })
+                }
+                placeholder="#2563eb or 221 83% 53%"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>Email Footer Legal / Brand Note</Label>
+              <Input
+                value={emailTheme.footerText || ''}
+                onChange={(e) =>
+                  onChange({
+                    ...emailTheme,
+                    footerText: e.target.value || undefined,
+                  })
+                }
+                placeholder="Acme Academy · 100 Learning Way"
+              />
+            </div>
+
+            <div className="border-t border-border pt-4 space-y-3">
+              <Label>Send Test Email (Published Theme)</Label>
+              <div className="flex gap-2">
+                <Input
+                  type="email"
+                  value={testEmailTo}
+                  onChange={(e) => setTestEmailTo(e.target.value)}
+                  placeholder="Optional recipient (defaults to you)"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={sendingTest}
+                  onClick={handleSendTest}
+                >
+                  <Send className="mr-1.5 h-3.5 w-3.5" />
+                  {sendingTest ? 'Sending...' : 'Test'}
+                </Button>
+              </div>
+              {testNotice ? (
+                <p className="text-xs text-primary">{testNotice}</p>
+              ) : null}
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="lg:col-span-7">
+          <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <CardTitle className="text-base">
+                Transactional Email Preview
+              </CardTitle>
+              {preview ? (
+                <CardDescription className="mt-1">
+                  Subject: <span className="font-medium">{preview.subject}</span>
+                </CardDescription>
+              ) : null}
+            </div>
+            <div className="flex items-center gap-2">
+              <select
+                className="h-9 rounded-md border border-input bg-background px-2.5 text-xs"
+                value={templateType}
+                onChange={(e) =>
+                  setTemplateType(e.target.value as EmailTemplateType)
+                }
+              >
+                <option value={EmailTemplateType.WELCOME}>Welcome Email</option>
+                <option value={EmailTemplateType.ENROLLMENT_RECEIPT}>
+                  Enrollment Receipt
+                </option>
+                <option value={EmailTemplateType.CERTIFICATE_EARNED}>
+                  Certificate Earned
+                </option>
+              </select>
+              <Button
+                type="button"
+                size="icon"
+                variant="outline"
+                onClick={loadPreviewAndLogs}
+                title="Refresh preview"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent>
+            {preview ? (
+              <iframe
+                title="Branded email preview"
+                sandbox=""
+                srcDoc={preview.html}
+                className="h-[420px] w-full rounded-lg border border-border bg-white"
+              />
+            ) : (
+              <div className="h-[420px] animate-pulse rounded-lg bg-muted/40" />
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Recent Delivery Audit Logs</CardTitle>
+          <CardDescription>
+            Tracks SMTP deliveries and simulated local dev dispatches.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {logs.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              No transactional emails recorded yet.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {logs.map((log) => (
+                <div
+                  key={log._id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3.5 py-2.5 text-xs"
+                >
+                  <div>
+                    <p className="font-medium text-foreground">{log.subject}</p>
+                    <p className="text-muted-foreground">
+                      To: {log.recipient_email} · {log.template_type}
+                    </p>
+                  </div>
+                  <Badge variant="secondary" className="uppercase">
+                    {log.status}
+                  </Badge>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

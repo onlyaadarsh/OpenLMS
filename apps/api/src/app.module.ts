@@ -6,17 +6,26 @@ import { dbNamespaceConfig } from './config/db.config';
 import { config } from './config/configuration';
 import * as Joi from 'joi';
 import { DatabaseModule } from './db/db.module';
+import { CacheModule } from './modules/cache/cache.module';
 import { UserModule } from './modules/user/user.module';
 import { APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core';
 import { GlobalExceptionFilter } from './middleware/globalExceptionHandler.middleware';
 import { AuthModule } from './modules/auth/auth.module';
 import { CourseModule } from './modules/course/course.module';
 import { ProjectModule } from './modules/project/project.module';
-import { PaymentModule } from './modules/payments/payment.module';
-import { paymentConfig } from './config/paymentConfig';
+import { PaymentModule } from './modules/payment/payment.module';
 import { CreatorModule } from './modules/creator/creator.module';
 import { RequestContextModule } from './modules/common/context/requestContext.module';
 import { RequestContextInterceptor } from './modules/common/interceptor/requestContext.interceptor';
+import { MembershipModule } from './modules/membership/membership.module';
+import { ThemeModule } from './modules/theme/theme.module';
+import { TenantModule } from './modules/tenant/tenant.module';
+import { StorageModule } from './modules/storage/storage.module';
+import { EnrollmentModule } from './modules/enrollment/enrollment.module';
+import { NotificationModule } from './modules/notification/notification.module';
+import { CertificateModule } from './modules/certificate/certificate.module';
+import { AiModule } from './modules/ai/ai.module';
+import { IntegrationModule } from './modules/integration/integration.module';
 
 @Module({
   imports: [
@@ -25,24 +34,34 @@ import { RequestContextInterceptor } from './modules/common/interceptor/requestC
         `.env.${process.env.NODE_ENV || 'development'}`,
         `../../.env.${process.env.NODE_ENV || 'development'}`,
       ],
-      load: [dbNamespaceConfig, config, paymentConfig],
+      load: [dbNamespaceConfig, config],
       cache: true,
       isGlobal: true,
       validationSchema: Joi.object({
         NODE_ENV: Joi.string()
           .valid('development', 'production', 'test', 'provision')
           .default('development'),
-        PORT: Joi.number().port().default(3000),
+        PORT: Joi.number().port().default(4000),
       }),
     }),
+    CacheModule,
+    RequestContextModule,
     DatabaseModule,
+    StorageModule,
+    MembershipModule,
+    ThemeModule,
+    TenantModule,
     UserModule,
     AuthModule,
     CourseModule,
+    EnrollmentModule,
+    NotificationModule,
+    CertificateModule,
+    AiModule,
+    IntegrationModule,
     ProjectModule,
     PaymentModule,
     CreatorModule,
-    RequestContextModule,
   ],
   controllers: [AppController],
   providers: [

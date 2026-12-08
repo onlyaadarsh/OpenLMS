@@ -1,24 +1,20 @@
-import { Model } from 'mongoose';
-import { createAssetDto } from './assets.dto';
-import { Asset, AssetDocument } from './asset.schema';
 import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { createAssetDto } from './assets.dto';
+import { AssetsRepository } from './assets.repository';
 
 @Injectable()
 export class AssetsService {
-  constructor(
-    @InjectModel(Asset.name) private readonly assetModel: Model<AssetDocument>,
-  ) {}
+  constructor(private readonly assetsRepository: AssetsRepository) {}
 
-  async createAssetsRecord(createAssetDto: createAssetDto) {
-    const createdAsset = new this.assetModel(createAssetDto);
-    return createdAsset.save();
+  async createAssetsRecord(dto: createAssetDto) {
+    return this.assetsRepository.createAsset(dto);
   }
+
   async getAssetById(id: string, userId: string) {
-    return this.assetModel.findOne({ _id: id, userId }).exec();
+    return this.assetsRepository.findByIdAndUser(id, userId);
   }
 
   async deleteAssetById(id: string, userId: string) {
-    return this.assetModel.findOneAndDelete({ _id: id, userId }).exec();
+    return this.assetsRepository.deleteByIdAndUser(id, userId);
   }
 }

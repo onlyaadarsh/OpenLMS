@@ -13,11 +13,15 @@
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
+    "test:e2e:smoke": "node scripts/e2e-smoke.mjs",
+    "ci:verify": "pnpm --filter @openlms/types --filter @openlms/theme build && pnpm typecheck && pnpm --filter @openlms/web lint && pnpm test && pnpm build",
+    "prepare": "git config core.hooksPath .githooks || true",
     "format": "prettier --write \"apps/**/*.{ts,tsx,js,mjs,json}\" \"packages/**/*.{ts,tsx,json}\""
   },
   "devDependencies": {
     "prettier": "^2.8.8",
-    "turbo": "^2.3.0"
+    "turbo": "^2.3.0",
+    "vitest": "^5.1.2"
   },
   "pnpm": {
     "onlyBuiltDependencies": [

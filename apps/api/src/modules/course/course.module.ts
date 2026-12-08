@@ -1,47 +1,27 @@
-import { Logger, Module } from '@nestjs/common';
-import { CourseService } from './service/course.service';
-import { CourseController } from './controller/course.controller';
+import { forwardRef, Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
+import { AiModule } from 'src/modules/ai/ai.module';
+import { CourseController } from './controller/course.controller';
+import { CourseRepository } from './repository/course.repository';
 import { Course, CourseSchema } from './schema/course.schema';
+import { Lesson, LessonSchema } from './schema/lesson.schema';
 import {
-  GCPStorageService,
-  LocalStorageService,
-  S3StorageService,
-} from '../common/service/Storage/Storage.service';
-import { StorageAdapter } from '../common/service/Storage/interface/StorageAdapter';
-import { ConfigService } from '@nestjs/config';
-import { UserModule } from '../user/user.module';
-import { Video, VideoModel } from './schema/video.schema';
-import { AssetsService } from '../common/module/assets/assets.service';
-import { AssetsModule } from '../common/module/assets/assets.module';
-// import { Chapter, ChapterSchema } from './schema/chapter.schema';
-// import { Assignment, AssignmentSchema } from './schema/assignment.schema';
+  CourseModuleRecord,
+  CourseModuleSchema,
+} from './schema/module.schema';
+import { CourseService } from './service/course.service';
 
 @Module({
   imports: [
-    MongooseModule.forFeature([{ name: Course.name, schema: CourseSchema }]),
-    MongooseModule.forFeature([{ name: Video.name, schema: VideoModel }]),
-    UserModule,
-    AssetsModule,
+    MongooseModule.forFeature([
+      { name: Course.name, schema: CourseSchema },
+      { name: CourseModuleRecord.name, schema: CourseModuleSchema },
+      { name: Lesson.name, schema: LessonSchema },
+    ]),
+    forwardRef(() => AiModule),
   ],
   controllers: [CourseController],
-  providers: [
-    CourseService,
-    Logger,
-    {
-      provide: StorageAdapter,
-      useFactory: (configService: ConfigService) => {
-        const storageProvider = configService.get<string>('STORAGE_PROVIDER');
-        if (storageProvider === 's3') {
-          return new S3StorageService(configService);
-        } else if (storageProvider === 'gcp') {
-          return new GCPStorageService();
-        } else {
-          return new LocalStorageService(configService);
-        }
-      },
-      inject: [ConfigService],
-    },
-  ],
+  providers: [CourseRepository, CourseService],
+  exports: [CourseRepository, CourseService],
 })
 export class CourseModule {}

@@ -10,6 +10,7 @@ import { HttpLoggingInterceptor } from './interceptors/logging.interceptor';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
+    rawBody: true,
     logger: WinstonModule.createLogger({ instance: logger }),
     snapshot: true,
   });

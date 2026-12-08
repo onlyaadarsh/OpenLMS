@@ -14,9 +14,12 @@ describe('AppController', () => {
     appController = app.get<AppController>(AppController);
   });
 
-  describe('root', () => {
-    it('should return "Hello World!"', () => {
-      expect(appController.getHello()).toBe('Hello World!');
+  describe('health endpoint', () => {
+    it('returns HTTP 200 ok status payload', () => {
+      expect(appController.test()).toEqual({
+        message: 'ok',
+        status: 200,
+      });
     });
   });
 });

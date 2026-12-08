@@ -1,9 +1,16 @@
 import type { NextConfig } from 'next';
 
-const apiUrl = process.env.API_INTERNAL_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+const apiUrl =
+  process.env.API_INTERNAL_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  'http://localhost:4000';
 
 const nextConfig: NextConfig = {
-  transpilePackages: ['@openlms/types'],
+  distDir: process.env.NEXT_DIST_DIR || '.next',
+  transpilePackages: ['@openlms/types', '@openlms/theme'],
+  images: {
+    unoptimized: true,
+  },
   async rewrites() {
     return [
       {

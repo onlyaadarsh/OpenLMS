@@ -1,0 +1,177 @@
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { Types } from 'mongoose';
+import {
+  CompletionRule,
+  CourseAccessType,
+  CoursePublishStatus,
+  EnrollmentStatus,
+  LessonProgressStatus,
+  LessonType,
+  TenantRole,
+} from '@openlms/types';
+import { EnrollmentService } from './enrollment.service';
+
+describe('EnrollmentService', () => {
+  const tenantId = new Types.ObjectId().toHexString();
+  const userId = new Types.ObjectId().toHexString();
+  const courseId = new Types.ObjectId().toHexString();
+  const moduleId = new Types.ObjectId().toHexString();
+  const lessonId = new Types.ObjectId().toHexString();
+
+  it('blocks free self-enrollment on PAID and INVITE_ONLY courses', async () => {
+    const courseRepoMock: any = {
+      findByIdLean: jest
+        .fn()
+        .mockResolvedValueOnce({
+          _id: courseId,
+          status: CoursePublishStatus.PUBLISHED,
+          access_type: CourseAccessType.PAID,
+        })
+        .mockResolvedValueOnce({
+          _id: courseId,
+          status: CoursePublishStatus.PUBLISHED,
+          access_type: CourseAccessType.INVITE_ONLY,
+        }),
+    };
+
+    const service = new EnrollmentService(
+      {} as any,
+      courseRepoMock,
+      {} as any,
+    );
+
+    await expect(
+      service.enrollInFreeCourse(tenantId, userId, courseId),
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      service.enrollInFreeCourse(tenantId, userId, courseId),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('denies non-enrolled access to private lessons and returns signed media URLs for enrolled learners', async () => {
+    const lessonDoc = {
+      _id: lessonId,
+      tenant_id: tenantId,
+      course_id: courseId,
+      module_id: moduleId,
+      title: 'Lesson 1',
+      sequence: 0,
+      duration_seconds: 120,
+      is_preview: false,
+      is_mandatory: true,
+      type: LessonType.VIDEO,
+      content: {
+        type: LessonType.VIDEO,
+        assetKey: 'tenants/t1/videos/lesson.mp4',
+      },
+      resources: [
+        {
+          title: 'Workbook',
+          kind: 'downloadable',
+          urlOrKey: 'tenants/t1/docs/workbook.pdf',
+        },
+      ],
+    };
+
+    const courseRepoMock: any = {
+      findLessonById: jest.fn().mockResolvedValue(lessonDoc),
+      findModuleById: jest.fn().mockResolvedValue({
+        _id: moduleId,
+        is_free_preview: false,
+      }),
+    };
+    const enrollmentRepoMock: any = {
+      findActiveEnrollment: jest
+        .fn()
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({
+          _id: new Types.ObjectId(),
+          status: EnrollmentStatus.ACTIVE,
+        }),
+      touchLastAccessed: jest.fn().mockResolvedValue(undefined),
+    };
+    const storageMock: any = {
+      getSignedDownloadUrl: jest
+        .fn()
+        .mockImplementation(({ key }: { key: string }) =>
+          Promise.resolve(`https://signed.cdn/${key}`),
+        ),
+    };
+
+    const service = new EnrollmentService(
+      enrollmentRepoMock,
+      courseRepoMock,
+      storageMock,
+    );
+
+    const learnerActor: any = {
+      userId,
+      email: 'learner@example.com',
+      isSuperAdmin: false,
+      roles: [TenantRole.LEARNER],
+      permissions: [],
+    };
+
+    await expect(
+      service.getProtectedLessonAccess(tenantId, learnerActor, courseId, lessonId),
+    ).rejects.toThrow(ForbiddenException);
+
+    const granted = await service.getProtectedLessonAccess(
+      tenantId,
+      learnerActor,
+      courseId,
+      lessonId,
+    );
+    expect(granted.content.signedUrl).toBe(
+      'https://signed.cdn/tenants/t1/videos/lesson.mp4',
+    );
+    expect(granted.resources[0].signedUrl).toBe(
+      'https://signed.cdn/tenants/t1/docs/workbook.pdf',
+    );
+  });
+
+  it('recalculates progress percentage and marks enrollment completed at 100%', async () => {
+    const enrollmentDoc: any = {
+      _id: new Types.ObjectId(),
+      status: EnrollmentStatus.ACTIVE,
+      progress_percent: 0,
+      completed_lessons_count: 0,
+    };
+
+    const enrollmentRepoMock: any = {
+      findActiveEnrollment: jest.fn().mockResolvedValue(enrollmentDoc),
+      upsertLessonProgress: jest.fn().mockResolvedValue({
+        status: LessonProgressStatus.COMPLETED,
+      }),
+      countCompletedLessons: jest.fn().mockResolvedValue(2),
+      saveEnrollment: jest.fn().mockImplementation((doc: any) => Promise.resolve(doc)),
+    };
+    const courseRepoMock: any = {
+      findLessonById: jest.fn().mockResolvedValue({ _id: lessonId }),
+      findByIdLean: jest.fn().mockResolvedValue({
+        _id: courseId,
+        completion_rule: CompletionRule.ALL_LESSONS,
+      }),
+      countCourseLessons: jest.fn().mockResolvedValue(2),
+    };
+
+    const service = new EnrollmentService(
+      enrollmentRepoMock,
+      courseRepoMock,
+      {} as any,
+    );
+
+    const result = await service.updateLessonProgress(
+      tenantId,
+      userId,
+      courseId,
+      lessonId,
+      { status: LessonProgressStatus.COMPLETED },
+    );
+
+    expect(result.enrollment.progress_percent).toBe(100);
+    expect(result.enrollment.status).toBe(EnrollmentStatus.COMPLETED);
+    expect(result.enrollment.completed_at).toBeInstanceOf(Date);
+  });
+});

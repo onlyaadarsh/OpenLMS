@@ -7,13 +7,18 @@ import { RequestContext } from './requestContext';
 export class RequestContextMiddleware implements NestMiddleware {
   constructor(private readonly contextService: RequestContext) {}
 
-  use(req: Request, res: Response, next: NextFunction) {
+  use(req: Request, _res: Response, next: NextFunction) {
     const context = {
-      requestId: randomUUID(),
+      requestId: (req.headers['x-request-id'] as string) || randomUUID(),
       ip: req.ip,
       path: req.path,
       method: req.method,
-      user: (req as any).user ?? null, // attached later by auth guards/interceptors
+      host:
+        (req.headers['x-tenant-host'] as string) ||
+        (req.headers['x-forwarded-host'] as string) ||
+        req.headers.host,
+      user: (req as any).user ?? null,
+      actor: null,
     };
 
     this.contextService.run(context, next);

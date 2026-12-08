@@ -1,0 +1,177 @@
+import { Injectable } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model, Types } from 'mongoose';
+import { EnrollmentStatus, LessonProgressStatus } from '@openlms/types';
+import { Enrollment, EnrollmentDocument } from '../schemas/enrollment.schema';
+import {
+  LessonProgress,
+  LessonProgressDocument,
+} from '../schemas/lesson-progress.schema';
+
+@Injectable()
+export class EnrollmentRepository {
+  constructor(
+    @InjectModel(Enrollment.name)
+    private readonly enrollmentModel: Model<EnrollmentDocument>,
+    @InjectModel(LessonProgress.name)
+    private readonly progressModel: Model<LessonProgressDocument>,
+  ) {}
+
+  async findEnrollment(
+    tenantId: string,
+    courseId: string,
+    userId: string,
+  ): Promise<EnrollmentDocument | null> {
+    if (!Types.ObjectId.isValid(courseId) || !Types.ObjectId.isValid(userId)) {
+      return null;
+    }
+    return this.enrollmentModel.findOne({
+      tenant_id: new Types.ObjectId(tenantId),
+      course_id: new Types.ObjectId(courseId),
+      user_id: new Types.ObjectId(userId),
+    });
+  }
+
+  async findActiveEnrollment(
+    tenantId: string,
+    courseId: string,
+    userId: string,
+  ): Promise<EnrollmentDocument | null> {
+    if (!Types.ObjectId.isValid(courseId) || !Types.ObjectId.isValid(userId)) {
+      return null;
+    }
+    return this.enrollmentModel.findOne({
+      tenant_id: new Types.ObjectId(tenantId),
+      course_id: new Types.ObjectId(courseId),
+      user_id: new Types.ObjectId(userId),
+      status: { $in: [EnrollmentStatus.ACTIVE, EnrollmentStatus.COMPLETED] },
+    });
+  }
+
+  async findEnrollmentLean(
+    tenantId: string,
+    courseId: string,
+    userId: string,
+  ): Promise<Record<string, any> | null> {
+    if (!Types.ObjectId.isValid(courseId) || !Types.ObjectId.isValid(userId)) {
+      return null;
+    }
+    return this.enrollmentModel
+      .findOne({
+        tenant_id: new Types.ObjectId(tenantId),
+        course_id: new Types.ObjectId(courseId),
+        user_id: new Types.ObjectId(userId),
+      })
+      .lean();
+  }
+
+  async createEnrollment(data: {
+    tenant_id: Types.ObjectId;
+    course_id: Types.ObjectId;
+    user_id: Types.ObjectId;
+    status: EnrollmentStatus;
+    order_id?: Types.ObjectId;
+    enrolled_at: Date;
+  }): Promise<EnrollmentDocument> {
+    return this.enrollmentModel.create(data);
+  }
+
+  async saveEnrollment(
+    enrollment: EnrollmentDocument,
+  ): Promise<EnrollmentDocument> {
+    return enrollment.save();
+  }
+
+  async findUserEnrollmentsWithCourse(
+    tenantId: string,
+    userId: string,
+  ): Promise<Array<Record<string, any>>> {
+    return this.enrollmentModel
+      .find({
+        tenant_id: new Types.ObjectId(tenantId),
+        user_id: new Types.ObjectId(userId),
+      })
+      .populate(
+        'course_id',
+        'slug title subtitle thumbnail_url category total_lessons access_type',
+      )
+      .sort({ updatedAt: -1 })
+      .lean()
+      .exec();
+  }
+
+  async touchLastAccessed(enrollmentId: Types.ObjectId): Promise<void> {
+    await this.enrollmentModel.updateOne(
+      { _id: enrollmentId },
+      { $set: { last_accessed_at: new Date() } },
+    );
+  }
+
+  async findProgressByEnrollment(
+    tenantId: string,
+    enrollmentId: Types.ObjectId,
+  ): Promise<Array<Record<string, any>>> {
+    return this.progressModel
+      .find({
+        tenant_id: new Types.ObjectId(tenantId),
+        enrollment_id: enrollmentId,
+      })
+      .lean()
+      .exec();
+  }
+
+  async upsertLessonProgress(params: {
+    tenantId: string;
+    enrollmentId: Types.ObjectId;
+    userId: string;
+    courseId: string;
+    lessonId: string;
+    status: LessonProgressStatus;
+    watchPositionSeconds?: number;
+    quizScore?: number;
+    assignmentSubmissionUrl?: string;
+  }): Promise<LessonProgressDocument> {
+    const tenantObjectId = new Types.ObjectId(params.tenantId);
+    const isCompleted = params.status === LessonProgressStatus.COMPLETED;
+
+    return this.progressModel.findOneAndUpdate(
+      {
+        tenant_id: tenantObjectId,
+        enrollment_id: params.enrollmentId,
+        lesson_id: new Types.ObjectId(params.lessonId),
+      },
+      {
+        $set: {
+          tenant_id: tenantObjectId,
+          enrollment_id: params.enrollmentId,
+          user_id: new Types.ObjectId(params.userId),
+          course_id: new Types.ObjectId(params.courseId),
+          lesson_id: new Types.ObjectId(params.lessonId),
+          status: params.status,
+          ...(params.watchPositionSeconds !== undefined
+            ? { watch_position_seconds: params.watchPositionSeconds }
+            : {}),
+          ...(params.quizScore !== undefined
+            ? { quiz_score: params.quizScore }
+            : {}),
+          ...(params.assignmentSubmissionUrl !== undefined
+            ? { assignment_submission_url: params.assignmentSubmissionUrl }
+            : {}),
+          ...(isCompleted ? { completed_at: new Date() } : {}),
+        },
+      },
+      { upsert: true, new: true },
+    );
+  }
+
+  async countCompletedLessons(
+    tenantId: string,
+    enrollmentId: Types.ObjectId,
+  ): Promise<number> {
+    return this.progressModel.countDocuments({
+      tenant_id: new Types.ObjectId(tenantId),
+      enrollment_id: enrollmentId,
+      status: LessonProgressStatus.COMPLETED,
+    });
+  }
+}

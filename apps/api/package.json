@@ -15,11 +15,11 @@
     "start:prod": "node dist/main",
     "lint": "eslint \"{src,apps,libs,test}/**/*.ts\" --fix",
     "typecheck": "tsc --noEmit",
-    "test": "jest",
+    "test": "jest --watchman=false",
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
-    "test:e2e": "jest --config ./test/jest-e2e.json"
+    "test:e2e": "jest --config ./test/jest-e2e.json --watchman=false"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.922.0",
@@ -32,6 +32,7 @@
     "@nestjs/passport": "^10.0.3",
     "@nestjs/platform-express": "^10.3.9",
     "@nestjs/swagger": "^7.3.1",
+    "@openlms/theme": "workspace:*",
     "@openlms/types": "workspace:*",
     "bcrypt": "^5.1.1",
     "class-transformer": "^0.5.1",
@@ -39,11 +40,13 @@
     "cookie-parser": "^1.4.6",
     "fs-extra": "^11.2.0",
     "i": "^0.3.7",
+    "ioredis": "^6.1.1",
     "joi": "^17.13.1",
     "mongoose": "^8.4.1",
     "multer": "1.4.5-lts.1",
     "nanoid": "^5.0.7",
     "nest-winston": "^1.10.0",
+    "nodemailer": "^10.6.4",
     "passport": "^0.7.0",
     "passport-github": "^1.1.0",
     "passport-google": "^0.3.0",
@@ -51,13 +54,17 @@
     "passport-google-oauth2": "^0.2.0",
     "passport-jwt": "^4.0.1",
     "passport-local": "^1.0.0",
+    "pdf-lib": "^1.17.1",
+    "qrcode": "^1.5.4",
     "razorpay": "^2.9.4",
     "reflect-metadata": "^0.1.14",
     "rxjs": "^7.8.1",
     "sharp": "^0.33.4",
+    "stripe": "^23.2.0",
     "uniqid": "^5.4.0",
     "uuid": "^9.0.1",
-    "winston": "^3.13.0"
+    "winston": "^3.13.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@nestjs/cli": "^10.3.2",
@@ -70,8 +77,10 @@
     "@types/jest": "^29.5.12",
     "@types/multer": "^1.4.11",
     "@types/node": "^20.14.0",
+    "@types/nodemailer": "^8.0.2",
     "@types/passport-jwt": "^4.0.1",
     "@types/passport-local": "^1.0.38",
+    "@types/qrcode": "^1.5.6",
     "@types/supertest": "^2.0.16",
     "@types/uniqid": "^5.3.4",
     "@types/uuid": "^9.0.8",
@@ -99,7 +108,7 @@
     "rootDir": "src",
     "testRegex": ".*\\.spec\\.ts$",
     "transform": {
-      "^.+\\.(t|j)s$": "ts-jest"
+      "^.+\\.ts$": "ts-jest"
     },
     "moduleNameMapper": {
       "^src/(.*)$": "<rootDir>/$1",

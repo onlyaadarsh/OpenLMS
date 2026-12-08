@@ -9,9 +9,15 @@ import { GoogleUser } from 'src/types/auth/userType';
 export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
   constructor(configService: ConfigService) {
     super({
-      clientID: configService.get<string>('google.GOOGLE_CLIENT_ID'),
-      clientSecret: configService.get<string>('google.GOOGLE_CLIENT_SECRET'),
-      callbackURL: configService.get<string>('google.GOOGLE_REDIRECT_URI'),
+      clientID:
+        configService.get<string>('google.GOOGLE_CLIENT_ID') ||
+        'google-oauth-disabled',
+      clientSecret:
+        configService.get<string>('google.GOOGLE_CLIENT_SECRET') ||
+        'google-oauth-disabled',
+      callbackURL:
+        configService.get<string>('google.GOOGLE_REDIRECT_URI') ||
+        'http://localhost:4000/api/v1/auth/google/redirect',
       scope: ['profile', 'email'],
     });
   }

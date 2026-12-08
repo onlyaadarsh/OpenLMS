@@ -1,0 +1,142 @@
+name: OpenLMS Mandatory CI
+
+on:
+  push:
+  pull_request:
+  merge_group:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mandatory-quality-gates:
+    name: Typecheck, Lint, Unit & Security Gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.26.2
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build shared packages
+        run: pnpm --filter @openlms/types --filter @openlms/theme build
+
+      - name: Typecheck all packages and apps
+        run: pnpm typecheck
+
+      - name: Lint frontend app
+        run: pnpm --filter @openlms/web lint
+
+      - name: Run mandatory unit, contract, and security tests
+        run: pnpm test
+
+      - name: Production build (API & Web)
+        env:
+          NEXT_PUBLIC_API_URL: http://localhost:4000
+          API_INTERNAL_URL: http://localhost:4000
+        run: pnpm build
+
+  e2e-smoke-mongo-redis:
+    name: End-to-End Integration Smoke (MongoDB + Redis + API + Web)
+    runs-on: ubuntu-latest
+    needs: [mandatory-quality-gates]
+    timeout-minutes: 20
+
+    services:
+      mongodb:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --eval 'db.adminCommand(\"ping\")'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.26.2
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build production bundles for smoke target
+        env:
+          NEXT_PUBLIC_API_URL: http://127.0.0.1:4010
+          API_INTERNAL_URL: http://127.0.0.1:4010
+        run: pnpm build
+
+      - name: Boot API + Web servers and execute E2E smoke suite
+        env:
+          PORT: '4010'
+          MONGODB_URI: mongodb://127.0.0.1:27017/openlms_ci_smoke?directConnection=true
+          REDIS_URL: redis://127.0.0.1:6379
+          CLIENT_HOMEPAGE: http://localhost:3010
+          JWT_SECRET_KEY: ci-smoke-jwt-secret-key
+          CREDENTIALS_ENCRYPTION_KEY: ci-smoke-encryption-key-32-chars-min
+          STORAGE_PROVIDER: local
+          NEXT_PUBLIC_API_URL: http://127.0.0.1:4010
+          API_INTERNAL_URL: http://127.0.0.1:4010
+          SMOKE_API_URL: http://127.0.0.1:4010
+          SMOKE_WEB_URL: http://127.0.0.1:3010
+        run: |
+          node apps/api/dist/src/main.js > /tmp/ci-api.log 2>&1 &
+          API_PID=$!
+          pnpm --filter @openlms/web exec next start -p 3010 > /tmp/ci-web.log 2>&1 &
+          WEB_PID=$!
+
+          cleanup() {
+            kill $API_PID $WEB_PID 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          for i in $(seq 1 40); do
+            if curl -sf http://127.0.0.1:4010/api/v1/test >/dev/null && curl -sf http://127.0.0.1:3010/onboarding >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+
+          if ! node scripts/e2e-smoke.mjs; then
+            echo "=== API LOGS ==="
+            cat /tmp/ci-api.log || true
+            echo "=== WEB LOGS ==="
+            cat /tmp/ci-web.log || true
+            exit 1
+          fi

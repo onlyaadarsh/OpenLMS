@@ -1,3 +1,5 @@
+import { TenantRole, Permission } from './rbac';
+
 export enum Status {
   CREATED = 'created',
   FAILED = 'failed',
@@ -26,6 +28,12 @@ export enum AuthProvider {
   LOCAL = 'local',
 }
 
+export enum MembershipStatus {
+  ACTIVE = 'active',
+  INVITED = 'invited',
+  SUSPENDED = 'suspended',
+}
+
 export interface BaseUser {
   firstName: string;
   lastName: string;
@@ -42,4 +50,24 @@ export interface GoogleUser extends BaseUser {
   refreshToken?: string;
   emailVerified: boolean;
   verified: boolean;
+}
+
+export interface TenantMembershipSummary {
+  id: string;
+  tenantId: string;
+  userId: string;
+  roles: TenantRole[];
+  status: MembershipStatus;
+  joinedAt: string;
+}
+
+export interface AuthenticatedActor {
+  userId: string;
+  email: string;
+  firstName?: string;
+  lastName?: string;
+  isSuperAdmin: boolean;
+  tenantId?: string;
+  roles: TenantRole[];
+  permissions: Permission[];
 }

@@ -1,0 +1,22 @@
+services:
+  mongodb:
+    image: mongo:7
+    container_name: openlms-mongodb
+    restart: unless-stopped
+    ports:
+      - '27017:27017'
+    volumes:
+      - openlms_mongo_data:/data/db
+
+  redis:
+    image: redis:7-alpine
+    container_name: openlms-redis
+    restart: unless-stopped
+    ports:
+      - '6379:6379'
+    volumes:
+      - openlms_redis_data:/data
+
+volumes:
+  openlms_mongo_data:
+  openlms_redis_data:

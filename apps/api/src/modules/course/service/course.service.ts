@@ -1,288 +1,498 @@
 import {
-  BadRequestException,
+  ConflictException,
+  forwardRef,
   Inject,
   Injectable,
-  InternalServerErrorException,
-  Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
-import { CreateCourseDto } from '../dto/create-course.dto';
-import { UpdateCourseDto } from '../dto/update-course.dto';
-import { InjectModel } from '@nestjs/mongoose';
-import { Course, CourseDocument } from '../schema/course.schema';
-import { Model } from 'mongoose';
-import { CreateChapterDto } from '../dto/create-chapter.dto';
-import { CreateNotesDto } from '../dto/createNotes.dto';
-import { StorageAdapter } from '../../common/service/Storage/interface/StorageAdapter';
-import { Chapter } from '../schema/chapter.schema';
-import { Video } from '../schema/video.schema';
-import { AssetsService } from 'src/modules/common/module/assets/assets.service';
-import { RequestContext } from 'src/modules/common/context/requestContext';
+import { Types } from 'mongoose';
+import {
+  CoursePublishStatus,
+  CreateCourseInput,
+  CreateLessonInput,
+  CreateModuleInput,
+  UpdateCourseInput,
+} from '@openlms/types';
+import { AiIndexerService } from 'src/modules/ai/service/ai-indexer.service';
+import { CacheService } from 'src/modules/cache/cache.service';
+import { CourseRepository } from '../repository/course.repository';
+
+export interface CatalogQueryFilters {
+  category?: string;
+  search?: string;
+  accessType?: string;
+  page?: number;
+  limit?: number;
+}
+
+export interface PublicCourseDetailResult {
+  course: Record<string, any>;
+  modules: Array<Record<string, any> & { lessons: Array<Record<string, any>> }>;
+}
+
+const CATALOG_TTL_SECONDS = 120;
+const COURSE_DETAIL_TTL_SECONDS = 300;
 
 @Injectable()
 export class CourseService {
   constructor(
-    @InjectModel(Course.name) private readonly course: Model<CourseDocument>,
-    @InjectModel(Video.name)
-    @Inject(StorageAdapter)
-    private readonly fileStorageService: StorageAdapter,
-    private readonly logger: Logger,
-    private readonly assetsService: AssetsService,
-    private readonly context: RequestContext,
+    private readonly courseRepository: CourseRepository,
+    private readonly cacheService: CacheService,
+    @Optional()
+    @Inject(forwardRef(() => AiIndexerService))
+    private readonly aiIndexerService?: AiIndexerService,
   ) {}
 
-  async createCourse(userId: string, createCourseDto: CreateCourseDto) {
-    try {
-      const course = await this.course.create({
-        ...createCourseDto,
-        creator_id: userId,
-      });
-      if (course && course._id) {
-        return {
-          id: course._id,
-          message: 'course Created',
-          success: true,
-          error: false,
-        };
-      }
-    } catch (error) {
-      throw error;
+  private slugify(text: string): string {
+    return (
+      text
+        .toLowerCase()
+        .trim()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 100) || 'course'
+    );
+  }
+
+  private async getCatalogVersion(tenantId: string): Promise<number> {
+    const version = await this.cacheService.get<number>(
+      `courses:ver:${tenantId}`,
+    );
+    return version ?? 1;
+  }
+
+  private async invalidateTenantCourseCaches(
+    tenantId: string,
+    slug?: string,
+  ): Promise<void> {
+    const currentVersion = await this.getCatalogVersion(tenantId);
+    await this.cacheService.set(
+      `courses:ver:${tenantId}`,
+      currentVersion + 1,
+      86400,
+    );
+    if (slug) {
+      await this.cacheService.del(`courses:detail:${tenantId}:${slug}`);
     }
   }
 
-  async getMyCourses(user_id: string) {
-    return this.course
-      .find({ creator_id: user_id })
-      .sort({ createdAt: -1 })
-      .exec();
+  private async resolveUniqueSlug(
+    tenantId: string,
+    desiredSlug: string,
+  ): Promise<string> {
+    const base = this.slugify(desiredSlug);
+    const existing = await this.courseRepository.findBySlug(tenantId, base);
+    if (!existing) return base;
+    return `${base}-${Date.now().toString(36)}`;
   }
 
-  async getMyCourseById(user_id: string, course_id: string) {
-    return this.course.findOne({
-      _id: course_id,
-      creator_id: user_id,
+  async createCourse(
+    tenantId: string,
+    instructorId: string,
+    input: CreateCourseInput,
+  ) {
+    const slug = input.slug
+      ? input.slug
+      : await this.resolveUniqueSlug(tenantId, input.title);
+
+    if (input.slug) {
+      const collision = await this.courseRepository.findBySlug(tenantId, slug);
+      if (collision) {
+        throw new ConflictException(`Course slug "${slug}" already exists`);
+      }
+    }
+
+    const created = await this.courseRepository.createCourse({
+      tenant_id: new Types.ObjectId(tenantId),
+      slug,
+      title: input.title,
+      subtitle: input.subtitle,
+      description: input.description,
+      category: input.category,
+      tags: input.tags,
+      level: input.level,
+      language: input.language,
+      instructor_ids: [new Types.ObjectId(instructorId)],
+      thumbnail_url: input.thumbnailUrl,
+      promo_video_url: input.promoVideoUrl,
+      access_type: input.accessType,
+      price: input.price,
+      currency: input.currency,
+      currency_prices: input.currencyPrices ?? {},
+      status: CoursePublishStatus.DRAFT,
+      completion_rule: input.completionRule,
+      certificate_enabled: input.certificateEnabled,
     });
+
+    await this.invalidateTenantCourseCaches(tenantId, created.slug);
+    return created;
   }
 
   async updateCourse(
-    user_id: string,
-    course_id: string,
-    data: Partial<Course>,
+    tenantId: string,
+    courseId: string,
+    input: UpdateCourseInput,
   ) {
-    return this.course.findOneAndUpdate(
-      { _id: course_id, creator_id: user_id },
-      { $set: data },
-      { new: true },
+    const course = await this.courseRepository.findByIdInTenant(
+      tenantId,
+      courseId,
     );
-  }
 
-  async addChapter({
-    courseId,
-    payload,
-  }: {
-    courseId: string;
-    payload: CreateChapterDto;
-  }) {
-    try {
-      const user = this.context.get('user'); // It's a request context.
-      const video = await this.assetsService.getAssetById(
-        payload?.video_id,
-        user.id,
-      );
-      if (!video) {
-        throw new BadRequestException('Video not found');
-      }
-      const chapter = {
-        ...payload,
-        videos: [
-          {
-            original_url: video.url,
-            type: video.type,
-            key: video.key,
-          },
-        ],
-      };
-
-      const chapterCreated = await this.course.findByIdAndUpdate(
-        { _id: courseId },
-        { $push: { chapters: chapter } },
-      );
-
-      if (chapterCreated && chapterCreated._id) {
-        return {
-          id: chapterCreated._id,
-          message: 'Chapter created successful',
-          success: true,
-          error: false,
-        };
-      }
-    } catch (error) {
-      this.logger.error(error, 'chapter create error', 'Course message');
-      throw error;
+    if (!course) {
+      throw new NotFoundException('Course not found');
     }
-  }
 
-  // :TODO - need modification.
-  async addLectureInChapter({
-    chapterId,
-    courseId,
-  }: {
-    chapterId: string;
-    courseId: string;
-  }) {
-    try {
-      const course = await this.course.findById(courseId);
-      if (!course._id) throw new NotFoundException('Course not found');
+    const previousSlug = course.slug;
+    if (input.title !== undefined) course.title = input.title;
+    if (input.subtitle !== undefined) course.subtitle = input.subtitle;
+    if (input.description !== undefined) course.description = input.description;
+    if (input.category !== undefined) course.category = input.category;
+    if (input.tags !== undefined) course.tags = input.tags;
+    if (input.level !== undefined) course.level = input.level;
+    if (input.language !== undefined) course.language = input.language;
+    if (input.thumbnailUrl !== undefined) course.thumbnail_url = input.thumbnailUrl;
+    if (input.promoVideoUrl !== undefined)
+      course.promo_video_url = input.promoVideoUrl;
+    if (input.accessType !== undefined) course.access_type = input.accessType;
+    if (input.price !== undefined) course.price = input.price;
+    if (input.currency !== undefined) course.currency = input.currency;
+    if (input.currencyPrices !== undefined)
+      course.currency_prices = input.currencyPrices;
+    if (input.completionRule !== undefined)
+      course.completion_rule = input.completionRule;
+    if (input.certificateEnabled !== undefined)
+      course.certificate_enabled = input.certificateEnabled;
+    if (input.status !== undefined) course.status = input.status;
 
-      const chapter = course.chapters.find(
-        (chapter) => String(chapter._id) === chapterId,
+    if (input.slug && input.slug !== course.slug) {
+      const collision = await this.courseRepository.findBySlug(
+        tenantId,
+        input.slug,
+        course._id,
       );
-
-      if (!chapter._id) {
-        throw new NotFoundException('Chapter not found');
+      if (collision) {
+        throw new ConflictException(`Course slug "${input.slug}" already exists`);
       }
-
-      // chapter.videos.push(chapterVideo);
-
-      await course.save();
-
-      // const len = chapter.videos.length;
-
-      // return {
-      //   len,
-      //   message: 'Video Course added',
-      //   success: true,
-      //   error: false,
-      // };
-    } catch (error) {
-      console.log('err', error);
-      throw new InternalServerErrorException('Something went wrong');
+      course.slug = input.slug;
     }
+
+    const saved = await this.courseRepository.saveCourse(course);
+    await this.invalidateTenantCourseCaches(tenantId, previousSlug);
+    if (saved.slug !== previousSlug) {
+      await this.invalidateTenantCourseCaches(tenantId, saved.slug);
+    }
+    return saved;
   }
 
-  async addNotesInChapter({
-    notes,
-    chapterId,
-    courseId,
-  }: {
-    notes: CreateNotesDto;
-    chapterId: string;
-    courseId: string;
-  }) {
-    // const user = this.context.get('user');
+  async publishCourse(tenantId: string, courseId: string) {
+    const published = await this.updateCourse(tenantId, courseId, {
+      status: CoursePublishStatus.PUBLISHED,
+    });
+    if (this.aiIndexerService) {
+      await this.aiIndexerService.indexCourse(tenantId, courseId).catch(() => {});
+    }
+    return published;
+  }
 
-    try {
-      await this.course.updateOne(
-        { _id: courseId, 'chapters._id': chapterId },
-        { $push: { 'chapters.$.notes': notes } },
-      );
-    } catch (error) {
-      console.log('error', error);
+  async listManagedCourses(tenantId: string) {
+    return this.courseRepository.findManagedCourses(tenantId);
+  }
+
+  async getManagedCourseById(
+    tenantId: string,
+    courseId: string,
+  ): Promise<PublicCourseDetailResult> {
+    const course = await this.courseRepository.findByIdLean(tenantId, courseId);
+    if (!course) {
+      throw new NotFoundException('Course not found');
+    }
+
+    const [modules, lessons] = await Promise.all([
+      this.courseRepository.findModulesByCourse(tenantId, courseId),
+      this.courseRepository.findAllLessonsByCourse(tenantId, courseId),
+    ]);
+
+    const lessonsByModule = new Map<string, Array<Record<string, any>>>();
+    for (const lesson of lessons) {
+      const modId = String(lesson.module_id);
+      const list = lessonsByModule.get(modId) ?? [];
+      list.push(lesson);
+      lessonsByModule.set(modId, list);
     }
 
     return {
-      success: true,
-      message: 'Notes save successful ',
-      error: false,
+      course,
+      modules: modules.map((mod) => ({
+        ...mod,
+        lessons: lessonsByModule.get(String(mod._id)) ?? [],
+      })),
     };
   }
 
-  // :TODO - need to implement.
-  async addCourseNotes({
-    notes,
-    courseId,
-  }: {
-    notes: CreateNotesDto;
-    courseId: string;
-  }) {
-    try {
-      const course = await this.course.findById(courseId);
+  async listPublicCatalog(tenantId: string, filters: CatalogQueryFilters) {
+    const page = Math.max(1, Number(filters.page) || 1);
+    const limit = Math.min(50, Math.max(1, Number(filters.limit) || 12));
+    const version = await this.getCatalogVersion(tenantId);
+    const cacheKey = `courses:catalog:${tenantId}:v${version}:${JSON.stringify({
+      category: filters.category || '',
+      search: filters.search || '',
+      accessType: filters.accessType || '',
+      page,
+      limit,
+    })}`;
 
-      if (!course._id) throw new NotFoundException('Course not found ');
+    return this.cacheService.getOrSet(cacheKey, CATALOG_TTL_SECONDS, async () => {
+      const { items, total } = await this.courseRepository.findPublicCatalog(
+        tenantId,
+        {
+          category: filters.category,
+          search: filters.search,
+          accessType: filters.accessType,
+          page,
+          limit,
+        },
+      );
 
-      // course.notes.push(notes);
-
-      const notesAdded = await course.save();
       return {
-        id: notesAdded.id,
-        success: true,
-        error: false,
-        message: 'Notes created Successful ',
+        items,
+        pagination: {
+          page,
+          limit,
+          total,
+          totalPages: Math.max(1, Math.ceil(total / limit)),
+        },
       };
-    } catch (error) {
-      throw error;
-    }
+    });
   }
 
-  async getSignedUrl(videoId) {
-    this.fileStorageService.getSignedUploadUrl('', '');
-  }
+  async getPublicCourseBySlug(
+    tenantId: string,
+    slug: string,
+  ): Promise<PublicCourseDetailResult> {
+    const cacheKey = `courses:detail:${tenantId}:${slug.toLowerCase()}`;
+    const result = await this.cacheService.getOrSet<PublicCourseDetailResult>(
+      cacheKey,
+      COURSE_DETAIL_TTL_SECONDS,
+      async () => {
+        const course = await this.courseRepository.findPublishedBySlug(
+          tenantId,
+          slug,
+        );
+        if (!course) return null;
 
-  findAll() {
-    return this.course.find({});
-  }
+        const courseId = String(course._id);
+        const [modules, lessons] = await Promise.all([
+          this.courseRepository.findModulesByCourse(tenantId, courseId),
+          this.courseRepository.findPublicLessonsByCourse(tenantId, courseId),
+        ]);
 
-  async findOne(id: string) {
-    if (!id) return false;
-    const course = await this.course.findById(id);
-    if (!course || !course._id) {
-      throw new NotFoundException('course not founded');
-    }
-    return course;
-  }
+        const lessonsByModule = new Map<string, Array<Record<string, any>>>();
+        for (const lesson of lessons) {
+          const modId = String(lesson.module_id);
+          const list = lessonsByModule.get(modId) ?? [];
+          list.push(lesson);
+          lessonsByModule.set(modId, list);
+        }
 
-  update(id: number, updateCourseDto: UpdateCourseDto) {
-    return `This action updates a #${id} course`;
-  }
-
-  remove(id: number) {
-    return `This action removes a #${id} course`;
-  }
-
-  async getChapters(courseId: string) {
-    try {
-      if (!courseId) throw new NotFoundException('Course id not found');
-
-      const course = await this.course
-        .findById({ _id: courseId })
-        .select('chapters');
-
-      if (!course) throw new NotFoundException('Course not found');
-
-      const chapters = course.chapters;
-
-      if (!chapters.length)
         return {
-          data: null,
-          success: true,
-          error: false,
-          message: 'chapters not found. ',
+          course,
+          modules: modules.map((mod) => ({
+            ...mod,
+            lessons: lessonsByModule.get(String(mod._id)) ?? [],
+          })),
         };
-
-      return {
-        data: chapters,
-        success: true,
-        error: false,
-      };
-    } catch (error) {
-      this.logger.error(error);
-      throw error;
-    }
-  }
-
-  async getChapter(courseId: string, chapterId: string) {
-    const chapters = await this.getChapters(courseId);
-
-    if (!chapters.data) throw new NotFoundException('Chapter not found');
-
-    const chapter = chapters.data.filter(
-      (chapter: Chapter) => String(chapter._id) === chapterId,
+      },
     );
 
-    return {
-      data: chapter,
-      success: true,
-      error: false,
+    if (!result) {
+      throw new NotFoundException('Course not found');
+    }
+
+    return result;
+  }
+
+  async addModule(tenantId: string, courseId: string, input: CreateModuleInput) {
+    const course = await this.courseRepository.findByIdLean(tenantId, courseId);
+    if (!course) {
+      throw new NotFoundException('Course not found');
+    }
+
+    const sequence =
+      input.sequence ??
+      (await this.courseRepository.countModulesByCourse(tenantId, courseId));
+
+    const mod = await this.courseRepository.createModule({
+      tenant_id: new Types.ObjectId(tenantId),
+      course_id: new Types.ObjectId(courseId),
+      title: input.title,
+      description: input.description,
+      sequence,
+      status: input.status,
+      drip_days: input.dripDays,
+      is_free_preview: input.isFreePreview,
+    });
+
+    await this.invalidateTenantCourseCaches(tenantId, course.slug);
+    return mod;
+  }
+
+  async updateModule(
+    tenantId: string,
+    courseId: string,
+    moduleId: string,
+    input: Partial<CreateModuleInput>,
+  ) {
+    const updated = await this.courseRepository.updateModule(
+      tenantId,
+      courseId,
+      moduleId,
+      input,
+    );
+
+    if (!updated) {
+      throw new NotFoundException('Module not found');
+    }
+
+    const course = await this.courseRepository.findByIdLean(tenantId, courseId);
+    await this.invalidateTenantCourseCaches(tenantId, course?.slug);
+    return updated;
+  }
+
+  async deleteModule(tenantId: string, courseId: string, moduleId: string) {
+    const deleted = await this.courseRepository.deleteModuleAndLessons(
+      tenantId,
+      courseId,
+      moduleId,
+    );
+
+    if (!deleted) {
+      throw new NotFoundException('Module not found');
+    }
+
+    const { slug } = await this.courseRepository.syncTotalLessons(
+      tenantId,
+      courseId,
+    );
+    await this.invalidateTenantCourseCaches(tenantId, slug);
+    return { deleted: true };
+  }
+
+  async addLesson(
+    tenantId: string,
+    courseId: string,
+    moduleId: string,
+    input: CreateLessonInput,
+  ) {
+    const mod = await this.courseRepository.findModuleById(
+      tenantId,
+      courseId,
+      moduleId,
+    );
+
+    if (!mod) {
+      throw new NotFoundException('Module not found in course');
+    }
+
+    const sequence =
+      input.sequence ??
+      (await this.courseRepository.countLessonsInModule(
+        tenantId,
+        courseId,
+        moduleId,
+      ));
+
+    const lesson = await this.courseRepository.createLesson({
+      tenant_id: new Types.ObjectId(tenantId),
+      course_id: new Types.ObjectId(courseId),
+      module_id: new Types.ObjectId(moduleId),
+      title: input.title,
+      sequence,
+      type: input.content.type,
+      duration_seconds: input.durationSeconds,
+      is_preview: input.isPreview,
+      is_mandatory: input.isMandatory,
+      content: input.content,
+      resources: input.resources,
+    });
+
+    const { slug } = await this.courseRepository.syncTotalLessons(
+      tenantId,
+      courseId,
+    );
+    await this.invalidateTenantCourseCaches(tenantId, slug);
+    if (this.aiIndexerService) {
+      await this.aiIndexerService
+        .indexLesson(tenantId, courseId, lesson as any)
+        .catch(() => {});
+    }
+    return lesson;
+  }
+
+  async updateLesson(
+    tenantId: string,
+    courseId: string,
+    lessonId: string,
+    input: Partial<CreateLessonInput>,
+  ) {
+    const fields: Record<string, any> = {
+      ...(input.title !== undefined ? { title: input.title } : {}),
+      ...(input.sequence !== undefined ? { sequence: input.sequence } : {}),
+      ...(input.durationSeconds !== undefined
+        ? { duration_seconds: input.durationSeconds }
+        : {}),
+      ...(input.isPreview !== undefined ? { is_preview: input.isPreview } : {}),
+      ...(input.isMandatory !== undefined
+        ? { is_mandatory: input.isMandatory }
+        : {}),
+      ...(input.content !== undefined
+        ? { content: input.content, type: input.content.type }
+        : {}),
+      ...(input.resources !== undefined ? { resources: input.resources } : {}),
     };
+
+    const updated = await this.courseRepository.updateLesson(
+      tenantId,
+      courseId,
+      lessonId,
+      fields,
+    );
+
+    if (!updated) {
+      throw new NotFoundException('Lesson not found');
+    }
+
+    const course = await this.courseRepository.findByIdLean(tenantId, courseId);
+    await this.invalidateTenantCourseCaches(tenantId, course?.slug);
+    if (this.aiIndexerService) {
+      await this.aiIndexerService
+        .indexLesson(tenantId, courseId, updated as any)
+        .catch(() => {});
+    }
+    return updated;
+  }
+
+  async deleteLesson(tenantId: string, courseId: string, lessonId: string) {
+    const deleted = await this.courseRepository.deleteLesson(
+      tenantId,
+      courseId,
+      lessonId,
+    );
+
+    if (!deleted) {
+      throw new NotFoundException('Lesson not found');
+    }
+
+    const { slug } = await this.courseRepository.syncTotalLessons(
+      tenantId,
+      courseId,
+    );
+    await this.invalidateTenantCourseCaches(tenantId, slug);
+    if (this.aiIndexerService) {
+      await this.aiIndexerService
+        .removeLessonChunks(tenantId, courseId, lessonId)
+        .catch(() => {});
+    }
+    return { deleted: true };
   }
 }

@@ -1,131 +1,190 @@
 import {
+  Body,
   Controller,
-  Post,
+  Delete,
   Get,
   Param,
-  Body,
   Patch,
-  Req,
+  Post,
+  Query,
   UseGuards,
-  Inject,
-  Res,
-  BadRequestException,
-  UseInterceptors,
-  UploadedFile,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
+import {
+  AuthenticatedActor,
+  CreateCourseInput,
+  CreateCourseSchema,
+  CreateLessonInput,
+  CreateLessonSchema,
+  CreateModuleInput,
+  CreateModuleSchema,
+  Permission,
+  UpdateCourseInput,
+  UpdateCourseSchema,
+} from '@openlms/types';
 import { JwtAuthGuard } from 'src/modules/auth/strategy/authGard';
-import { CourseService } from '../service/course.service';
-import { Permission } from 'src/modules/common/rbac/rbac';
+import { RequestContext } from 'src/modules/common/context/requestContext';
+import { CurrentActor } from 'src/modules/common/decorators/current-actor.decorator';
 import { RequirePermissions } from 'src/modules/common/decorators/permission.decorator';
-import { CreateCourseDto } from '../dto/create-course.dto';
-import { UpdateCourseDto } from '../dto/update-course.dto';
-import { CreateChapterDto } from '../dto/create-chapter.dto';
-import { StorageAdapter } from 'src/modules/common/service/Storage/interface/StorageAdapter';
-import { AssetsService } from 'src/modules/common/module/assets/assets.service';
-import { FileInterceptor } from '@nestjs/platform-express';
-import { CreateNotesDto } from '../dto/createNotes.dto';
+import { PermissionGuard } from 'src/modules/common/guards/permission.guard';
+import { TenantGuard } from 'src/modules/common/guards/tenant.guard';
+import { ZodValidationPipe } from 'src/validation/zod-validation.pipe';
+import {
+  CourseService,
+  PublicCourseDetailResult,
+} from '../service/course.service';
 
-@Controller('course')
-@UseGuards(JwtAuthGuard)
+@ApiTags('Courses')
+@Controller('courses')
+@UseGuards(TenantGuard)
 export class CourseController {
   constructor(
     private readonly courseService: CourseService,
-    private readonly assetsService: AssetsService,
-    @Inject(StorageAdapter) private readonly fileStorageService: StorageAdapter,
+    private readonly requestContext: RequestContext,
   ) {}
 
-  @Post('create')
+  @Get()
+  listPublicCatalog(
+    @Query('category') category?: string,
+    @Query('search') search?: string,
+    @Query('accessType') accessType?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    const tenantId = this.requestContext.get('tenantId')!;
+    return this.courseService.listPublicCatalog(tenantId, {
+      category,
+      search,
+      accessType,
+      page: page ? Number(page) : undefined,
+      limit: limit ? Number(limit) : undefined,
+    });
+  }
+
+  @Get('manage/list')
+  @UseGuards(JwtAuthGuard, PermissionGuard)
   @RequirePermissions(Permission.COURSE_CREATE)
-  async create(@Req() req, @Body() body: CreateCourseDto) {
-    return this.courseService.createCourse(req.user.id, body);
+  listManagedCourses() {
+    const tenantId = this.requestContext.get('tenantId')!;
+    return this.courseService.listManagedCourses(tenantId);
   }
 
-  @Post('add-chapter/:courseId')
+  @Get('manage/:courseId')
+  @UseGuards(JwtAuthGuard, PermissionGuard)
   @RequirePermissions(Permission.COURSE_CREATE)
-  async addChapter(
+  getManagedCourse(
     @Param('courseId') courseId: string,
-    @Body() body: CreateChapterDto,
+  ): Promise<PublicCourseDetailResult> {
+    const tenantId = this.requestContext.get('tenantId')!;
+    return this.courseService.getManagedCourseById(tenantId, courseId);
+  }
+
+  @Get(':slug')
+  getPublicCourse(
+    @Param('slug') slug: string,
+  ): Promise<PublicCourseDetailResult> {
+    const tenantId = this.requestContext.get('tenantId')!;
+    return this.courseService.getPublicCourseBySlug(tenantId, slug);
+  }
+
+  @Post()
+  @UseGuards(JwtAuthGuard, PermissionGuard)
+  @RequirePermissions(Permission.COURSE_CREATE)
+  createCourse(
+    @CurrentActor() actor: AuthenticatedActor,
+    @Body(new ZodValidationPipe(CreateCourseSchema)) body: CreateCourseInput,
   ) {
-    return this.courseService.addChapter({ courseId, payload: body });
+    const tenantId = this.requestContext.get('tenantId')!;
+    return this.courseService.createCourse(tenantId, actor.userId, body);
   }
 
-  @Get('')
-  async getMyCourses(@Req() req) {
-    return this.courseService.getMyCourses(req.user.id);
-  }
-
-  @Get('chapters/:courseId')
-  async getMyCourse(@Req() req, @Param('courseId') courseId: string) {
-    return this.courseService.getChapters(courseId);
-  }
-
-  @Patch('my/:id')
-  async updateMyCourse(
-    @Req() req,
-    @Param('id') id: string,
-    @Body() body: UpdateCourseDto,
-  ) {
-    return this.courseService.updateCourse(req.user.id, id, body);
-  }
-
-  @Post('get-signed-url')
-  async getSignedUploadUrl(@Body() body: any) {
-    const { fileName, contentType } = body;
-    if (!fileName || !contentType)
-      throw new BadRequestException('fileName and contentType are required');
-
-    const { uploadUrl, publicUrl, key } =
-      await this.fileStorageService.getSignedUploadUrl(fileName, contentType);
-    return { status: 200, data: { uploadUrl, publicUrl, key } };
-  }
-
-  // in multer how i get file
-  @Post('upload-file')
-  @UseInterceptors(FileInterceptor('file'))
-  async uploadFile(@UploadedFile() file: Express.Multer.File, @Req() req) {
-    if (!file) throw new BadRequestException('file is required');
-    // upload to the local storage for development purpose
-    const { url, filename } = await this.fileStorageService.uploadFile(file);
-    const asset = await this.assetsService.createAssetsRecord({
-      name: filename,
-      url,
-      storage: 'temporary',
-      size: file.size,
-      type: file.mimetype,
-      key: 'temporary',
-      userId: req.user.id,
-    });
-    return { status: 200, data: asset };
-  }
-
-  @Post('upload-completed')
-  async uploadCompleted(@Req() req, @Body() body: any) {
-    const { fileName, url, storage, size, type, key } = body;
-    const asset = await this.assetsService.createAssetsRecord({
-      name: fileName,
-      url,
-      storage,
-      size,
-      type,
-      key,
-      userId: req.user.id,
-    });
-    return { status: 200, data: asset };
-  }
-
-  @Post('add-notes/:courseId/:chapterId')
-  async addNotesToChapter(
-    @Body() notes: CreateNotesDto,
+  @Patch(':courseId')
+  @UseGuards(JwtAuthGuard, PermissionGuard)
+  @RequirePermissions(Permission.COURSE_UPDATE)
+  updateCourse(
     @Param('courseId') courseId: string,
-    @Param('chapterId') chapterId: string,
+    @Body(new ZodValidationPipe(UpdateCourseSchema)) body: UpdateCourseInput,
   ) {
-    if (!courseId || !chapterId)
-      throw new BadRequestException('Invalid request');
+    const tenantId = this.requestContext.get('tenantId')!;
+    return this.courseService.updateCourse(tenantId, courseId, body);
+  }
 
-    return await this.courseService.addNotesInChapter({
-      notes,
-      chapterId,
-      courseId,
-    });
+  @Post(':courseId/publish')
+  @UseGuards(JwtAuthGuard, PermissionGuard)
+  @RequirePermissions(Permission.COURSE_PUBLISH)
+  publishCourse(@Param('courseId') courseId: string) {
+    const tenantId = this.requestContext.get('tenantId')!;
+    return this.courseService.publishCourse(tenantId, courseId);
+  }
+
+  @Post(':courseId/modules')
+  @UseGuards(JwtAuthGuard, PermissionGuard)
+  @RequirePermissions(Permission.COURSE_CREATE)
+  addModule(
+    @Param('courseId') courseId: string,
+    @Body(new ZodValidationPipe(CreateModuleSchema)) body: CreateModuleInput,
+  ) {
+    const tenantId = this.requestContext.get('tenantId')!;
+    return this.courseService.addModule(tenantId, courseId, body);
+  }
+
+  @Patch(':courseId/modules/:moduleId')
+  @UseGuards(JwtAuthGuard, PermissionGuard)
+  @RequirePermissions(Permission.COURSE_UPDATE)
+  updateModule(
+    @Param('courseId') courseId: string,
+    @Param('moduleId') moduleId: string,
+    @Body(new ZodValidationPipe(CreateModuleSchema.partial()))
+    body: Partial<CreateModuleInput>,
+  ) {
+    const tenantId = this.requestContext.get('tenantId')!;
+    return this.courseService.updateModule(tenantId, courseId, moduleId, body);
+  }
+
+  @Delete(':courseId/modules/:moduleId')
+  @UseGuards(JwtAuthGuard, PermissionGuard)
+  @RequirePermissions(Permission.COURSE_DELETE)
+  deleteModule(
+    @Param('courseId') courseId: string,
+    @Param('moduleId') moduleId: string,
+  ) {
+    const tenantId = this.requestContext.get('tenantId')!;
+    return this.courseService.deleteModule(tenantId, courseId, moduleId);
+  }
+
+  @Post(':courseId/modules/:moduleId/lessons')
+  @UseGuards(JwtAuthGuard, PermissionGuard)
+  @RequirePermissions(Permission.COURSE_CREATE)
+  addLesson(
+    @Param('courseId') courseId: string,
+    @Param('moduleId') moduleId: string,
+    @Body(new ZodValidationPipe(CreateLessonSchema)) body: CreateLessonInput,
+  ) {
+    const tenantId = this.requestContext.get('tenantId')!;
+    return this.courseService.addLesson(tenantId, courseId, moduleId, body);
+  }
+
+  @Patch(':courseId/lessons/:lessonId')
+  @UseGuards(JwtAuthGuard, PermissionGuard)
+  @RequirePermissions(Permission.COURSE_UPDATE)
+  updateLesson(
+    @Param('courseId') courseId: string,
+    @Param('lessonId') lessonId: string,
+    @Body(new ZodValidationPipe(CreateLessonSchema.partial()))
+    body: Partial<CreateLessonInput>,
+  ) {
+    const tenantId = this.requestContext.get('tenantId')!;
+    return this.courseService.updateLesson(tenantId, courseId, lessonId, body);
+  }
+
+  @Delete(':courseId/lessons/:lessonId')
+  @UseGuards(JwtAuthGuard, PermissionGuard)
+  @RequirePermissions(Permission.COURSE_DELETE)
+  deleteLesson(
+    @Param('courseId') courseId: string,
+    @Param('lessonId') lessonId: string,
+  ) {
+    const tenantId = this.requestContext.get('tenantId')!;
+    return this.courseService.deleteLesson(tenantId, courseId, lessonId);
   }
 }

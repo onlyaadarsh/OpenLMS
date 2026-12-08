@@ -5,9 +5,12 @@ export const config = () => ({
     GOOGLE_REDIRECT_URI: process.env.GOOGLE_REDIRECT_URI,
   },
   CLIENT_PAGE: process.env.CLIENT_HOMEPAGE ?? process.env.HOST_NAME,
+  PLATFORM_BASE_DOMAIN: process.env.PLATFORM_BASE_DOMAIN ?? 'openlms.local',
+  MONGODB_URI: process.env.MONGODB_URI,
+  REDIS_URL: process.env.REDIS_URL,
   STORAGE: process.env.STORAGE_PROVIDER ?? null,
   JWT_SECRET_KEY: process.env.JWT_SECRET_KEY ?? 'default_jwt_secret_key',
-  JWT_EXPIRATION_TIME: process.env.JWT_EXPIRATION_TIME ?? '3600s',
+  JWT_EXPIRATION_TIME: process.env.JWT_EXPIRATION_TIME ?? '24h',
   LOCAL_UPLOAD_PATH: process.env.LOCAL_UPLOAD_PATH || 'uploads',
   AWS: {
     AWS_REGION: process.env.AWS_REGION,

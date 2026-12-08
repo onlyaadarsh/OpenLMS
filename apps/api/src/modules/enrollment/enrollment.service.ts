@@ -1,0 +1,364 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  forwardRef,
+  Inject,
+  Injectable,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
+import { Types } from 'mongoose';
+import {
+  AuthenticatedActor,
+  CompletionRule,
+  CourseAccessType,
+  CoursePublishStatus,
+  EnrollmentStatus,
+  LessonProgressStatus,
+  Permission,
+  WebhookEventType,
+} from '@openlms/types';
+import { CertificateService } from 'src/modules/certificate/certificate.service';
+import { StorageAdapter } from 'src/modules/common/service/Storage/interface/StorageAdapter';
+import { CourseRepository } from 'src/modules/course/repository/course.repository';
+import { WebhookDispatcherService } from 'src/modules/integration/service/webhook-dispatcher.service';
+import { EnrollmentRepository } from './repository/enrollment.repository';
+import { EnrollmentDocument } from './schemas/enrollment.schema';
+
+export interface UpdateLessonProgressInput {
+  status?: LessonProgressStatus;
+  watchPositionSeconds?: number;
+  quizScore?: number;
+  assignmentSubmissionUrl?: string;
+}
+
+export interface ProtectedLessonAccessResult {
+  _id: unknown;
+  tenant_id: unknown;
+  course_id: unknown;
+  module_id: unknown;
+  title: string;
+  sequence: number;
+  type: string;
+  duration_seconds: number;
+  is_preview: boolean;
+  is_mandatory: boolean;
+  content: Record<string, any>;
+  resources: Array<Record<string, any>>;
+}
+
+@Injectable()
+export class EnrollmentService {
+  constructor(
+    private readonly enrollmentRepository: EnrollmentRepository,
+    private readonly courseRepository: CourseRepository,
+    @Inject(StorageAdapter) private readonly storage: StorageAdapter,
+    @Optional()
+    @Inject(forwardRef(() => CertificateService))
+    private readonly certificateService?: CertificateService,
+    @Optional()
+    @Inject(forwardRef(() => WebhookDispatcherService))
+    private readonly webhookDispatcher?: WebhookDispatcherService,
+  ) {}
+
+  async enrollInFreeCourse(tenantId: string, userId: string, courseId: string) {
+    const course = await this.courseRepository.findByIdLean(tenantId, courseId);
+
+    if (!course || course.status !== CoursePublishStatus.PUBLISHED) {
+      throw new NotFoundException('Published course not found');
+    }
+
+    if (course.access_type === CourseAccessType.PAID) {
+      throw new BadRequestException(
+        'Paid courses must be enrolled through checkout',
+      );
+    }
+
+    if (course.access_type === CourseAccessType.INVITE_ONLY) {
+      throw new ForbiddenException(
+        'This course requires an administrator invitation',
+      );
+    }
+
+    return this.createOrGetEnrollment(tenantId, courseId, userId);
+  }
+
+  async enrollUserByAdmin(
+    tenantId: string,
+    courseId: string,
+    targetUserId: string,
+    orderId?: string,
+  ) {
+    const course = await this.courseRepository.findByIdLean(tenantId, courseId);
+
+    if (!course) {
+      throw new NotFoundException('Course not found');
+    }
+
+    return this.createOrGetEnrollment(tenantId, courseId, targetUserId, orderId);
+  }
+
+  private async createOrGetEnrollment(
+    tenantId: string,
+    courseId: string,
+    userId: string,
+    orderId?: string,
+  ): Promise<EnrollmentDocument> {
+    const existing = await this.enrollmentRepository.findEnrollment(
+      tenantId,
+      courseId,
+      userId,
+    );
+
+    if (existing) {
+      if (existing.status === EnrollmentStatus.REVOKED) {
+        existing.status = EnrollmentStatus.ACTIVE;
+        await this.enrollmentRepository.saveEnrollment(existing);
+      }
+      return existing;
+    }
+
+    const created = await this.enrollmentRepository.createEnrollment({
+      tenant_id: new Types.ObjectId(tenantId),
+      course_id: new Types.ObjectId(courseId),
+      user_id: new Types.ObjectId(userId),
+      status: EnrollmentStatus.ACTIVE,
+      order_id: orderId ? new Types.ObjectId(orderId) : undefined,
+      enrolled_at: new Date(),
+    });
+
+    await this.courseRepository.incrementEnrollments(tenantId, courseId, 1);
+    if (this.webhookDispatcher) {
+      this.webhookDispatcher
+        .dispatchEvent(tenantId, WebhookEventType.ENROLLMENT_CREATED, {
+          enrollmentId: String(created._id),
+          courseId,
+          userId,
+          orderId,
+          enrolledAt: created.enrolled_at?.toISOString?.() || new Date().toISOString(),
+        })
+        .catch(() => {});
+    }
+    return created;
+  }
+
+  async listMyEnrollments(tenantId: string, userId: string) {
+    return this.enrollmentRepository.findUserEnrollmentsWithCourse(
+      tenantId,
+      userId,
+    );
+  }
+
+  async getCourseProgress(tenantId: string, userId: string, courseId: string) {
+    const enrollment = await this.enrollmentRepository.findEnrollmentLean(
+      tenantId,
+      courseId,
+      userId,
+    );
+
+    if (!enrollment) {
+      throw new NotFoundException('Enrollment not found for this course');
+    }
+
+    const progress = await this.enrollmentRepository.findProgressByEnrollment(
+      tenantId,
+      enrollment._id as Types.ObjectId,
+    );
+
+    return { enrollment, progress };
+  }
+
+  async getProtectedLessonAccess(
+    tenantId: string,
+    actor: AuthenticatedActor,
+    courseId: string,
+    lessonId: string,
+  ): Promise<ProtectedLessonAccessResult> {
+    const lesson = await this.courseRepository.findLessonById(
+      tenantId,
+      courseId,
+      lessonId,
+    );
+
+    if (!lesson) {
+      throw new NotFoundException('Lesson not found');
+    }
+
+    const mod = await this.courseRepository.findModuleById(
+      tenantId,
+      courseId,
+      String(lesson.module_id),
+    );
+
+    const isInstructorOrAdmin =
+      actor.isSuperAdmin ||
+      actor.permissions.includes(Permission.COURSE_UPDATE) ||
+      actor.permissions.includes(Permission.COURSE_CREATE);
+
+    let hasAccess =
+      isInstructorOrAdmin ||
+      Boolean(lesson.is_preview) ||
+      Boolean(mod?.is_free_preview);
+
+    let enrollment: EnrollmentDocument | null = null;
+    if (!hasAccess) {
+      enrollment = await this.enrollmentRepository.findActiveEnrollment(
+        tenantId,
+        courseId,
+        actor.userId,
+      );
+      hasAccess = Boolean(enrollment);
+    }
+
+    if (!hasAccess) {
+      throw new ForbiddenException(
+        'Enroll in this course to access this lesson',
+      );
+    }
+
+    const content: Record<string, any> = { ...lesson.content };
+    if (content.assetKey) {
+      content.signedUrl = await this.storage.getSignedDownloadUrl({
+        key: content.assetKey,
+        expiresInSeconds: 900,
+      });
+    }
+
+    const signedResources = await Promise.all(
+      ((lesson.resources as Array<Record<string, any>>) || []).map(
+        async (resource) => {
+          if (resource.kind === 'downloadable') {
+            const signedUrl = await this.storage.getSignedDownloadUrl({
+              key: resource.urlOrKey,
+              expiresInSeconds: 900,
+            });
+            return { ...resource, signedUrl };
+          }
+          return resource;
+        },
+      ),
+    );
+
+    if (enrollment) {
+      await this.enrollmentRepository.touchLastAccessed(enrollment._id);
+    }
+
+    return {
+      _id: lesson._id,
+      tenant_id: lesson.tenant_id,
+      course_id: lesson.course_id,
+      module_id: lesson.module_id,
+      title: lesson.title,
+      sequence: lesson.sequence,
+      type: lesson.type,
+      duration_seconds: lesson.duration_seconds,
+      is_preview: lesson.is_preview,
+      is_mandatory: lesson.is_mandatory,
+      content,
+      resources: signedResources,
+    };
+  }
+
+  async updateLessonProgress(
+    tenantId: string,
+    userId: string,
+    courseId: string,
+    lessonId: string,
+    input: UpdateLessonProgressInput,
+  ) {
+    const [enrollment, lesson, course] = await Promise.all([
+      this.enrollmentRepository.findActiveEnrollment(
+        tenantId,
+        courseId,
+        userId,
+      ),
+      this.courseRepository.findLessonById(tenantId, courseId, lessonId),
+      this.courseRepository.findByIdLean(tenantId, courseId),
+    ]);
+
+    if (!enrollment) {
+      throw new ForbiddenException('Active enrollment required to track progress');
+    }
+    if (!lesson || !course) {
+      throw new NotFoundException('Lesson or course not found');
+    }
+
+    const nextStatus = input.status ?? LessonProgressStatus.IN_PROGRESS;
+    const progress = await this.enrollmentRepository.upsertLessonProgress({
+      tenantId,
+      enrollmentId: enrollment._id,
+      userId,
+      courseId,
+      lessonId,
+      status: nextStatus,
+      watchPositionSeconds: input.watchPositionSeconds,
+      quizScore: input.quizScore,
+      assignmentSubmissionUrl: input.assignmentSubmissionUrl,
+    });
+
+    const mandatoryLessonsCount =
+      await this.courseRepository.countCourseLessons(tenantId, courseId, true);
+    const denominator =
+      mandatoryLessonsCount > 0
+        ? mandatoryLessonsCount
+        : Math.max(
+            1,
+            await this.courseRepository.countCourseLessons(
+              tenantId,
+              courseId,
+              false,
+            ),
+          );
+
+    const completedCount =
+      await this.enrollmentRepository.countCompletedLessons(
+        tenantId,
+        enrollment._id,
+      );
+
+    const progressPercent = Math.min(
+      100,
+      Math.round((completedCount / denominator) * 100),
+    );
+
+    const completionThreshold =
+      course.completion_rule === CompletionRule.PERCENTAGE ? 80 : 100;
+    const courseCompleted = progressPercent >= completionThreshold;
+
+    enrollment.completed_lessons_count = completedCount;
+    enrollment.progress_percent = progressPercent;
+    enrollment.last_accessed_at = new Date();
+    const wasAlreadyCompleted =
+      enrollment.status === EnrollmentStatus.COMPLETED;
+    if (courseCompleted && !wasAlreadyCompleted) {
+      enrollment.status = EnrollmentStatus.COMPLETED;
+      enrollment.completed_at = new Date();
+    }
+    await this.enrollmentRepository.saveEnrollment(enrollment);
+
+    if (courseCompleted && !wasAlreadyCompleted && this.webhookDispatcher) {
+      this.webhookDispatcher
+        .dispatchEvent(tenantId, WebhookEventType.COURSE_COMPLETED, {
+          enrollmentId: String(enrollment._id),
+          courseId,
+          courseTitle: course.title,
+          userId,
+          progressPercent,
+          completedAt: enrollment.completed_at?.toISOString() || new Date().toISOString(),
+        })
+        .catch(() => {});
+    }
+
+    if (
+      courseCompleted &&
+      course.certificate_enabled !== false &&
+      this.certificateService
+    ) {
+      await this.certificateService
+        .issueForCompletedEnrollment(tenantId, userId, courseId)
+        .catch(() => undefined);
+    }
+
+    return { progress, enrollment };
+  }
+}

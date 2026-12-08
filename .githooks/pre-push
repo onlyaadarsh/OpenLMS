@@ -1,0 +1,11 @@
+#!/usr/bin/env sh
+set -eu
+
+echo "[OpenLMS pre-push] Running mandatory branch-publish verification gate..."
+
+pnpm --filter @openlms/types --filter @openlms/theme build
+pnpm typecheck
+pnpm --filter @openlms/web lint
+pnpm test
+
+echo "[OpenLMS pre-push] All mandatory checks passed."
