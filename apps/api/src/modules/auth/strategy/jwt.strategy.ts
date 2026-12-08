@@ -102,6 +102,8 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       email: user.email,
       firstName: user.first_name,
       lastName: user.last_name,
+      profilePictureUrl: user.profile_picture_url || undefined,
+      mobileNumber: user.mobile_number || undefined,
       isSuperAdmin,
       tenantId: activeTenantId,
       roles,

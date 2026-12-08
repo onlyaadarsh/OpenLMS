@@ -3,7 +3,11 @@ import { AiProviderDescriptor, AiProviderId } from '@openlms/types';
 import { AiProviderAdapter } from './ai-provider.interface';
 import { AnthropicAdapter } from './anthropic.adapter';
 import { GeminiAdapter } from './gemini.adapter';
-import { OpenAiAdapter, OpenAiCompatibleAdapter } from './openai.adapter';
+import {
+  OpenAiAdapter,
+  OpenAiCompatibleAdapter,
+  XaiAdapter,
+} from './openai.adapter';
 
 @Injectable()
 export class AiProviderRegistry {
@@ -13,11 +17,13 @@ export class AiProviderRegistry {
     geminiAdapter: GeminiAdapter,
     openAiAdapter: OpenAiAdapter,
     anthropicAdapter: AnthropicAdapter,
+    xaiAdapter: XaiAdapter,
     openAiCompatibleAdapter: OpenAiCompatibleAdapter,
   ) {
     this.register(geminiAdapter);
     this.register(openAiAdapter);
     this.register(anthropicAdapter);
+    this.register(xaiAdapter);
     this.register(openAiCompatibleAdapter);
   }
 

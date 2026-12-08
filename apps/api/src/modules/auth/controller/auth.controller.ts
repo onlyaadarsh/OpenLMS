@@ -4,17 +4,28 @@ import {
   Controller,
   Get,
   Headers,
+  HttpCode,
+  HttpStatus,
   Logger,
   Patch,
   Post,
   Put,
+  Query,
   Req,
   Res,
   UseGuards,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiTags } from '@nestjs/swagger';
-import { AuthenticatedActor } from '@openlms/types';
+import {
+  AuthenticatedActor,
+  ForgotPasswordInput,
+  ForgotPasswordInputSchema,
+  ResetPasswordConfirmInput,
+  ResetPasswordConfirmSchema,
+  UpdateProfileInput,
+  UpdateProfileInputSchema,
+} from '@openlms/types';
 import { Request, Response } from 'express';
 import { z } from 'zod';
 import { CurrentActor } from 'src/modules/common/decorators/current-actor.decorator';
@@ -84,6 +95,16 @@ export class AuthController {
     return this.authService.getCurrentProfile(actor);
   }
 
+  @Patch('/profile')
+  @UseGuards(JwtAuthGuard)
+  updateProfile(
+    @CurrentActor() actor: AuthenticatedActor,
+    @Body(new ZodValidationPipe(UpdateProfileInputSchema))
+    payload: UpdateProfileInput,
+  ) {
+    return this.authService.updateProfile(actor, payload);
+  }
+
   @Put('/refresh-token')
   @UseGuards(JwtAuthGuard)
   refreshToken(
@@ -99,21 +120,62 @@ export class AuthController {
     return this.authService.refreshToken(req.user['email']);
   }
 
+  private extractTrustedHostHeader(req: Request): string | undefined {
+    const headerHost =
+      (req.headers['x-tenant-host'] as string | undefined) ||
+      (req.headers['x-forwarded-host'] as string | undefined) ||
+      req.headers.host;
+    return headerHost?.split(',')[0]?.trim();
+  }
+
+  @Post('/forgot-password')
+  @HttpCode(HttpStatus.OK)
+  async forgotPassword(
+    @Body(new ZodValidationPipe(ForgotPasswordInputSchema))
+    payload: ForgotPasswordInput,
+    @Req() req: Request,
+  ) {
+    return this.authService.requestPasswordReset(
+      payload.email,
+      this.extractTrustedHostHeader(req),
+    );
+  }
+
+  @Get('/reset-password/verify')
+  async verifyResetToken(@Query('token') token = '') {
+    return this.authService.verifyPasswordResetToken(token);
+  }
+
+  @Post('/reset-password')
+  @HttpCode(HttpStatus.OK)
+  async completePasswordReset(
+    @Body(new ZodValidationPipe(ResetPasswordConfirmSchema))
+    payload: ResetPasswordConfirmInput,
+  ) {
+    return this.authService.confirmResetPassword(
+      payload.token,
+      payload.newPassword,
+    );
+  }
+
   @Patch('/reset-password')
-  async resetPassword(@Body() body: { email: string }) {
-    const { email } = body;
-    if (!email) {
-      throw new BadRequestException('Email is required');
-    }
-    return this.authService.resetPassword(email);
+  async resetPassword(
+    @Body(new ZodValidationPipe(ForgotPasswordInputSchema))
+    body: ForgotPasswordInput,
+    @Req() req: Request,
+  ) {
+    return this.authService.requestPasswordReset(
+      body.email,
+      this.extractTrustedHostHeader(req),
+    );
   }
 
   @Patch('/reset-password/confirm')
   async confirmResetPassword(
-    @Body() body: { token: string; newPassword: string },
+    @Body(new ZodValidationPipe(ResetPasswordConfirmSchema))
+    body: ResetPasswordConfirmInput,
   ) {
-    const { token, newPassword } = body;
-    return this.authService.confirmResetPassword(token, newPassword);
+    return this.authService.confirmResetPassword(body.token, body.newPassword);
   }
 
   @Get('/google')

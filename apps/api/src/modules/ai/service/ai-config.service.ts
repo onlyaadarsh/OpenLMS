@@ -67,6 +67,11 @@ export class AiConfigService {
           this.configService.get<string>('ANTHROPIC_API_KEY') ||
           process.env.ANTHROPIC_API_KEY
         );
+      case AiProviderId.XAI:
+        return (
+          this.configService.get<string>('XAI_API_KEY') ||
+          process.env.XAI_API_KEY
+        );
       case AiProviderId.OPENAI_COMPATIBLE:
         return (
           this.configService.get<string>('OPENAI_COMPATIBLE_API_KEY') ||

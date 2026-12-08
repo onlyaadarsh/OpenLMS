@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   UseGuards,
 } from '@nestjs/common';
@@ -19,6 +20,8 @@ import {
   CreateModuleInput,
   CreateModuleSchema,
   Permission,
+  ReorderCurriculumInput,
+  ReorderCurriculumSchema,
   UpdateCourseInput,
   UpdateCourseSchema,
 } from '@openlms/types';
@@ -186,5 +189,39 @@ export class CourseController {
   ) {
     const tenantId = this.requestContext.get('tenantId')!;
     return this.courseService.deleteLesson(tenantId, courseId, lessonId);
+  }
+
+  @Put(':courseId/modules/reorder')
+  @UseGuards(JwtAuthGuard, PermissionGuard)
+  @RequirePermissions(Permission.COURSE_UPDATE)
+  reorderModules(
+    @Param('courseId') courseId: string,
+    @Body(new ZodValidationPipe(ReorderCurriculumSchema))
+    body: ReorderCurriculumInput,
+  ) {
+    const tenantId = this.requestContext.get('tenantId')!;
+    return this.courseService.reorderModules(
+      tenantId,
+      courseId,
+      body.orderedIds,
+    );
+  }
+
+  @Put(':courseId/modules/:moduleId/lessons/reorder')
+  @UseGuards(JwtAuthGuard, PermissionGuard)
+  @RequirePermissions(Permission.COURSE_UPDATE)
+  reorderLessons(
+    @Param('courseId') courseId: string,
+    @Param('moduleId') moduleId: string,
+    @Body(new ZodValidationPipe(ReorderCurriculumSchema))
+    body: ReorderCurriculumInput,
+  ) {
+    const tenantId = this.requestContext.get('tenantId')!;
+    return this.courseService.reorderLessons(
+      tenantId,
+      courseId,
+      moduleId,
+      body.orderedIds,
+    );
   }
 }

@@ -6,6 +6,7 @@ export enum AiProviderId {
   GEMINI = 'gemini',
   OPENAI = 'openai',
   ANTHROPIC = 'anthropic',
+  XAI = 'xai',
   OPENAI_COMPATIBLE = 'openai-compatible',
 }
 

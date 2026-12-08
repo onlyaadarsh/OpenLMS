@@ -6,14 +6,12 @@ import {
   AiProviderId,
   type AiProviderDescriptor,
 } from '@openlms/types';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { AiBrandCopyPanel } from '@/components/studio/ai/AiBrandCopyPanel';
-import { AiOutlineCopilotPanel } from '@/components/studio/ai/AiOutlineCopilotPanel';
 import {
   AiProvidersPanel,
   type AiProviderFormEntry,
   type AiUsageLogItem,
 } from '@/components/studio/ai/AiProvidersPanel';
+import { StudioPageSkeleton } from '@/components/studio/StudioPageSkeleton';
 import { useTenantContext } from '@/components/tenant/TenantContext';
 import { buildTenantClientHeaders } from '@/lib/client/tenant-client';
 
@@ -133,6 +131,7 @@ export default function StudioAiPage() {
           baseUrl: form.baseUrl.trim() || undefined,
           enabled: desc.providerId === activeProvider || form.enabled,
           apiKey: form.apiKey.trim() || undefined,
+          clearApiKey: form.clearApiKey || undefined,
         };
       });
 
@@ -172,11 +171,11 @@ export default function StudioAiPage() {
       <div>
         <h1 className="flex items-center gap-2 font-heading text-2xl font-bold text-foreground">
           <Sparkles className="h-6 w-6 text-primary" />
-          AI Gateway &amp; Creator Copilot
+          AI Providers &amp; Quotas
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Bring your own Gemini, OpenAI, Anthropic, or Ollama/vLLM keys with
-          monthly token budgets and curriculum generation copilots.
+          Configure Gemini, OpenAI, Anthropic, xAI (Grok), or Ollama/vLLM keys
+          with workspace token budgets and rate limits.
         </p>
       </div>
 
@@ -196,46 +195,28 @@ export default function StudioAiPage() {
       ) : null}
 
       {loading ? (
-        <div className="h-56 animate-pulse rounded-xl border border-border bg-muted/40" />
+        <StudioPageSkeleton variant="tabs" />
       ) : (
-        <Tabs defaultValue="providers">
-          <TabsList>
-            <TabsTrigger value="providers">Providers &amp; Quotas</TabsTrigger>
-            <TabsTrigger value="curriculum">Curriculum Builder</TabsTrigger>
-            <TabsTrigger value="branding">Theme &amp; Copy Copilot</TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="providers" className="pt-3">
-            <AiProvidersPanel
-              tenantSlug={tenant.slug}
-              enabled={enabled}
-              activeProvider={activeProvider}
-              monthlyTokenLimit={monthlyTokenLimit}
-              rateLimitPerMinute={rateLimitPerMinute}
-              monthlyTokensUsed={monthlyTokensUsed}
-              descriptors={descriptors}
-              providers={providers}
-              logs={logs}
-              saving={saving}
-              onToggleEnabled={setEnabled}
-              onChangeActiveProvider={setActiveProvider}
-              onChangeMonthlyLimit={setMonthlyTokenLimit}
-              onChangeRateLimit={setRateLimitPerMinute}
-              onChangeProviderEntry={(providerId, next) =>
-                setProviders((prev) => ({ ...prev, [providerId]: next }))
-              }
-              onSave={handleSave}
-            />
-          </TabsContent>
-
-          <TabsContent value="curriculum" className="pt-3">
-            <AiOutlineCopilotPanel onComplete={loadAll} />
-          </TabsContent>
-
-          <TabsContent value="branding" className="pt-3">
-            <AiBrandCopyPanel onComplete={loadAll} />
-          </TabsContent>
-        </Tabs>
+        <AiProvidersPanel
+          tenantSlug={tenant.slug}
+          enabled={enabled}
+          activeProvider={activeProvider}
+          monthlyTokenLimit={monthlyTokenLimit}
+          rateLimitPerMinute={rateLimitPerMinute}
+          monthlyTokensUsed={monthlyTokensUsed}
+          descriptors={descriptors}
+          providers={providers}
+          logs={logs}
+          saving={saving}
+          onToggleEnabled={setEnabled}
+          onChangeActiveProvider={setActiveProvider}
+          onChangeMonthlyLimit={setMonthlyTokenLimit}
+          onChangeRateLimit={setRateLimitPerMinute}
+          onChangeProviderEntry={(providerId, next) =>
+            setProviders((prev) => ({ ...prev, [providerId]: next }))
+          }
+          onSave={handleSave}
+        />
       )}
     </div>
   );

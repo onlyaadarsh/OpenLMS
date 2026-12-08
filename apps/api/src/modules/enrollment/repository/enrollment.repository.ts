@@ -130,6 +130,10 @@ export class EnrollmentRepository {
     watchPositionSeconds?: number;
     quizScore?: number;
     assignmentSubmissionUrl?: string;
+    codeSubmission?: string;
+    codeLanguage?: string;
+    passedTestCount?: number;
+    totalTestCount?: number;
   }): Promise<LessonProgressDocument> {
     const tenantObjectId = new Types.ObjectId(params.tenantId);
     const isCompleted = params.status === LessonProgressStatus.COMPLETED;
@@ -156,6 +160,18 @@ export class EnrollmentRepository {
             : {}),
           ...(params.assignmentSubmissionUrl !== undefined
             ? { assignment_submission_url: params.assignmentSubmissionUrl }
+            : {}),
+          ...(params.codeSubmission !== undefined
+            ? { code_submission: params.codeSubmission }
+            : {}),
+          ...(params.codeLanguage !== undefined
+            ? { code_language: params.codeLanguage }
+            : {}),
+          ...(params.passedTestCount !== undefined
+            ? { passed_test_count: params.passedTestCount }
+            : {}),
+          ...(params.totalTestCount !== undefined
+            ? { total_test_count: params.totalTestCount }
             : {}),
           ...(isCompleted ? { completed_at: new Date() } : {}),
         },

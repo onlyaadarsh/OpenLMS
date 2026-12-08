@@ -6,6 +6,13 @@ import { ArrowDown, ArrowUp, Eye, EyeOff, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 
 function createTemplateBlock(type: LandingBlock['type']): LandingBlock {
@@ -248,20 +255,25 @@ export function LayoutBlocksEditor({
                       placeholder="Hero headline"
                       aria-label="Hero headline"
                     />
-                    <select
+                    <Select
                       value={block.variant}
-                      onChange={(e) =>
+                      onValueChange={(value) =>
                         updateBlock(index, {
                           ...block,
-                          variant: e.target.value as 'centered' | 'split-media',
+                          variant: value as 'centered' | 'split-media',
                         })
                       }
-                      aria-label="Hero variant"
-                      className="flex h-10 rounded-md border border-input bg-background px-3 text-sm"
                     >
-                      <option value="centered">Centered Hero</option>
-                      <option value="split-media">Split With Image</option>
-                    </select>
+                      <SelectTrigger aria-label="Hero variant">
+                        <SelectValue placeholder="Hero variant" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="centered">Centered Hero</SelectItem>
+                        <SelectItem value="split-media">
+                          Split With Image
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
                   </div>
                   <Textarea
                     value={block.subheadline}
@@ -391,6 +403,299 @@ export function LayoutBlocksEditor({
                   />
                 </div>
               ) : null}
+
+              {block.type === 'value_props' ? (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <Input
+                      value={block.title}
+                      onChange={(e) =>
+                        updateBlock(index, { ...block, title: e.target.value })
+                      }
+                      placeholder="Section title"
+                      aria-label="Value props section title"
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={block.items.length >= 6}
+                      onClick={() =>
+                        updateBlock(index, {
+                          ...block,
+                          items: [
+                            ...block.items,
+                            {
+                              title: 'New Highlight',
+                              description: 'Describe what learners gain.',
+                            },
+                          ],
+                        })
+                      }
+                    >
+                      <Plus className="mr-1 h-3.5 w-3.5" />
+                      Add Item
+                    </Button>
+                  </div>
+                  <div className="space-y-2">
+                    {block.items.map((item, itemIndex) => (
+                      <div
+                        key={`vp-${itemIndex}`}
+                        className="space-y-2 rounded-md border border-border/80 bg-background/70 p-2.5"
+                      >
+                        <div className="flex items-center gap-2">
+                          <Input
+                            value={item.title}
+                            onChange={(e) => {
+                              const nextItems = block.items.map((it, idx) =>
+                                idx === itemIndex
+                                  ? { ...it, title: e.target.value }
+                                  : it,
+                              );
+                              updateBlock(index, { ...block, items: nextItems });
+                            }}
+                            placeholder="Highlight title"
+                          />
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            aria-label="Remove highlight"
+                            onClick={() => {
+                              const nextItems = block.items.filter(
+                                (_, idx) => idx !== itemIndex,
+                              );
+                              updateBlock(index, { ...block, items: nextItems });
+                            }}
+                          >
+                            <Trash2 className="h-3.5 w-3.5 text-destructive" />
+                          </Button>
+                        </div>
+                        <Textarea
+                          rows={2}
+                          value={item.description}
+                          onChange={(e) => {
+                            const nextItems = block.items.map((it, idx) =>
+                              idx === itemIndex
+                                ? { ...it, description: e.target.value }
+                                : it,
+                            );
+                            updateBlock(index, { ...block, items: nextItems });
+                          }}
+                          placeholder="Short description"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              {block.type === 'testimonials' ? (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <Input
+                      value={block.title}
+                      onChange={(e) =>
+                        updateBlock(index, { ...block, title: e.target.value })
+                      }
+                      placeholder="Testimonials section title"
+                      aria-label="Testimonials section title"
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={block.items.length >= 9}
+                      onClick={() =>
+                        updateBlock(index, {
+                          ...block,
+                          items: [
+                            ...block.items,
+                            {
+                              quote:
+                                'The structured lessons helped me apply these skills immediately.',
+                              author: 'Learner Name',
+                              role: 'Role / Cohort',
+                            },
+                          ],
+                        })
+                      }
+                    >
+                      <Plus className="mr-1 h-3.5 w-3.5" />
+                      Add Testimonial
+                    </Button>
+                  </div>
+                  {block.items.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">
+                      No testimonials added yet. Click &quot;Add Testimonial&quot; to add one.
+                    </p>
+                  ) : null}
+                  <div className="space-y-2">
+                    {block.items.map((item, itemIndex) => (
+                      <div
+                        key={`testimonial-${itemIndex}`}
+                        className="space-y-2 rounded-md border border-border/80 bg-background/70 p-2.5"
+                      >
+                        <div className="flex items-start gap-2">
+                          <Textarea
+                            rows={2}
+                            value={item.quote}
+                            onChange={(e) => {
+                              const nextItems = block.items.map((it, idx) =>
+                                idx === itemIndex
+                                  ? { ...it, quote: e.target.value }
+                                  : it,
+                              );
+                              updateBlock(index, { ...block, items: nextItems });
+                            }}
+                            placeholder="Learner quote..."
+                            aria-label={`Testimonial ${itemIndex + 1} quote`}
+                          />
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            aria-label="Remove testimonial"
+                            onClick={() => {
+                              const nextItems = block.items.filter(
+                                (_, idx) => idx !== itemIndex,
+                              );
+                              updateBlock(index, { ...block, items: nextItems });
+                            }}
+                          >
+                            <Trash2 className="h-3.5 w-3.5 text-destructive" />
+                          </Button>
+                        </div>
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          <Input
+                            value={item.author}
+                            onChange={(e) => {
+                              const nextItems = block.items.map((it, idx) =>
+                                idx === itemIndex
+                                  ? { ...it, author: e.target.value }
+                                  : it,
+                              );
+                              updateBlock(index, { ...block, items: nextItems });
+                            }}
+                            placeholder="Author name"
+                            aria-label={`Testimonial ${itemIndex + 1} author`}
+                          />
+                          <Input
+                            value={item.role || ''}
+                            onChange={(e) => {
+                              const nextItems = block.items.map((it, idx) =>
+                                idx === itemIndex
+                                  ? {
+                                      ...it,
+                                      role: e.target.value || undefined,
+                                    }
+                                  : it,
+                              );
+                              updateBlock(index, { ...block, items: nextItems });
+                            }}
+                            placeholder="Role / Title (optional)"
+                            aria-label={`Testimonial ${itemIndex + 1} role`}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              {block.type === 'faq' ? (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <Input
+                      value={block.title}
+                      onChange={(e) =>
+                        updateBlock(index, { ...block, title: e.target.value })
+                      }
+                      placeholder="FAQ section title"
+                      aria-label="FAQ section title"
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={block.items.length >= 12}
+                      onClick={() =>
+                        updateBlock(index, {
+                          ...block,
+                          items: [
+                            ...block.items,
+                            {
+                              question: 'How do I get started?',
+                              answer:
+                                'Enroll directly from the catalog to unlock immediate access.',
+                            },
+                          ],
+                        })
+                      }
+                    >
+                      <Plus className="mr-1 h-3.5 w-3.5" />
+                      Add FAQ
+                    </Button>
+                  </div>
+                  {block.items.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">
+                      No questions added yet. Click &quot;Add FAQ&quot; to add an entry.
+                    </p>
+                  ) : null}
+                  <div className="space-y-2">
+                    {block.items.map((item, itemIndex) => (
+                      <div
+                        key={`faq-${itemIndex}`}
+                        className="space-y-2 rounded-md border border-border/80 bg-background/70 p-2.5"
+                      >
+                        <div className="flex items-center gap-2">
+                          <Input
+                            value={item.question}
+                            onChange={(e) => {
+                              const nextItems = block.items.map((it, idx) =>
+                                idx === itemIndex
+                                  ? { ...it, question: e.target.value }
+                                  : it,
+                              );
+                              updateBlock(index, { ...block, items: nextItems });
+                            }}
+                            placeholder="Question"
+                            aria-label={`FAQ ${itemIndex + 1} question`}
+                          />
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            aria-label="Remove FAQ item"
+                            onClick={() => {
+                              const nextItems = block.items.filter(
+                                (_, idx) => idx !== itemIndex,
+                              );
+                              updateBlock(index, { ...block, items: nextItems });
+                            }}
+                          >
+                            <Trash2 className="h-3.5 w-3.5 text-destructive" />
+                          </Button>
+                        </div>
+                        <Textarea
+                          rows={2}
+                          value={item.answer}
+                          onChange={(e) => {
+                            const nextItems = block.items.map((it, idx) =>
+                              idx === itemIndex
+                                ? { ...it, answer: e.target.value }
+                                : it,
+                            );
+                            updateBlock(index, { ...block, items: nextItems });
+                          }}
+                          placeholder="Answer..."
+                          aria-label={`FAQ ${itemIndex + 1} answer`}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
             </div>
           ))}
         </div>
@@ -443,50 +748,56 @@ export function LayoutBlocksEditor({
 
           <div className="space-y-1">
             <Label htmlFor="catalog-layout">Catalog Layout</Label>
-            <select
-              id="catalog-layout"
+            <Select
               value={theme.pages.catalog.defaultLayout}
-              onChange={(e) =>
+              onValueChange={(value) =>
                 onChange({
                   ...theme,
                   pages: {
                     ...theme.pages,
                     catalog: {
                       ...theme.pages.catalog,
-                      defaultLayout: e.target.value as 'grid' | 'list',
+                      defaultLayout: value as 'grid' | 'list',
                     },
                   },
                 })
               }
-              className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
             >
-              <option value="grid">Grid View</option>
-              <option value="list">List View</option>
-            </select>
+              <SelectTrigger id="catalog-layout">
+                <SelectValue placeholder="Catalog Layout" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="grid">Grid View</SelectItem>
+                <SelectItem value="list">List View</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
 
           <div className="space-y-1">
             <Label htmlFor="player-sidebar">Course Player Syllabus Position</Label>
-            <select
-              id="player-sidebar"
+            <Select
               value={theme.pages.player.sidebarPosition}
-              onChange={(e) =>
+              onValueChange={(value) =>
                 onChange({
                   ...theme,
                   pages: {
                     ...theme.pages,
                     player: {
                       ...theme.pages.player,
-                      sidebarPosition: e.target.value as 'left' | 'right',
+                      sidebarPosition: value as 'left' | 'right',
                     },
                   },
                 })
               }
-              className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
             >
-              <option value="left">Left Sidebar</option>
-              <option value="right">Right Sidebar</option>
-            </select>
+              <SelectTrigger id="player-sidebar">
+                <SelectValue placeholder="Course Player Syllabus Position" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="left">Left Sidebar</SelectItem>
+                <SelectItem value="right">Right Sidebar</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
         </div>
       </div>

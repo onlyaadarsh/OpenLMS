@@ -14,7 +14,11 @@ import { CredentialEncryptionService } from 'src/modules/payment/security/creden
 import { AnthropicAdapter } from './adapters/anthropic.adapter';
 import { AiProviderRegistry } from './adapters/ai-provider.registry';
 import { GeminiAdapter } from './adapters/gemini.adapter';
-import { OpenAiAdapter, OpenAiCompatibleAdapter } from './adapters/openai.adapter';
+import {
+  OpenAiAdapter,
+  OpenAiCompatibleAdapter,
+  XaiAdapter,
+} from './adapters/openai.adapter';
 import { AiConfigService } from './service/ai-config.service';
 import { AiCopilotService } from './service/ai-copilot.service';
 import { AiQuotaService } from './service/ai-quota.service';
@@ -36,6 +40,7 @@ describe('AI Gateway, Adapters, Quotas & Copilot Service', () => {
       new GeminiAdapter(),
       new OpenAiAdapter(),
       new AnthropicAdapter(),
+      new XaiAdapter(),
       new OpenAiCompatibleAdapter(),
     );
   });
@@ -259,6 +264,72 @@ describe('AI Gateway, Adapters, Quotas & Copilot Service', () => {
       await expect(
         quotaService.assertAllowedAndResolve(tenantId),
       ).rejects.toThrow(HttpException);
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+
+  it('registers xAI (Grok) adapter and invokes api.x.ai with JSON structured outputs', async () => {
+    const xai = registry.getAdapter(AiProviderId.XAI);
+    expect(xai.descriptor.defaultModel).toBe('grok-3-mini');
+    expect(xai.descriptor.supportsEmbeddings).toBe(false);
+
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                title: 'Grok Distributed Systems',
+                subtitle: 'High-scale engineering',
+                description: 'Deep dive into distributed consensus algorithms.',
+                modules: [
+                  {
+                    title: 'Consensus Protocols',
+                    description: 'Raft and Paxos',
+                    lessons: [
+                      {
+                        title: 'Leader Election',
+                        type: 'article',
+                        summary: 'Understanding terms and votes.',
+                        durationMinutes: 10,
+                      },
+                    ],
+                  },
+                ],
+              }),
+            },
+          },
+        ],
+        usage: { prompt_tokens: 40, completion_tokens: 90, total_tokens: 130 },
+      }),
+    });
+
+    const originalFetch = global.fetch;
+    global.fetch = fetchMock as any;
+
+    try {
+      const res = await xai.generateStructured({
+        apiKey: 'xai-secret-key',
+        prompt: 'Create distributed systems course',
+        schema: GeneratedCourseOutlineSchema,
+      });
+
+      expect(res.data.title).toBe('Grok Distributed Systems');
+      expect(fetchMock).toHaveBeenCalledWith(
+        'https://api.x.ai/v1/chat/completions',
+        expect.objectContaining({
+          method: 'POST',
+          headers: expect.objectContaining({
+            Authorization: 'Bearer xai-secret-key',
+          }),
+        }),
+      );
+
+      await expect(
+        xai.embedTexts({ apiKey: 'xai-secret-key', texts: ['test'] }),
+      ).rejects.toThrow(BadRequestException);
     } finally {
       global.fetch = originalFetch;
     }

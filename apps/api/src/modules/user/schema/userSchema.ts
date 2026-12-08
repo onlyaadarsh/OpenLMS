@@ -121,8 +121,14 @@ export class UserSchema {
   })
   roles: string[];
 
-  @Prop()
+  @Prop({ select: false })
   reset_token?: string;
+
+  @Prop({ select: false, index: true })
+  reset_token_hash?: string;
+
+  @Prop({ select: false })
+  reset_token_expires_at?: Date;
 
   @Prop({
     enum: AuthProvider,

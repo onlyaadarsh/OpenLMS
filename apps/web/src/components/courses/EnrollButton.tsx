@@ -12,6 +12,7 @@ import {
 } from '@/components/tenant/TenantContext';
 import {
   buildTenantClientHeaders,
+  extractApiErrorMessage,
   withBasePath,
 } from '@/lib/client/tenant-client';
 
@@ -21,15 +22,17 @@ export function EnrollButton({
   accessType,
   price,
   currency,
+  firstPreviewLessonId = null,
 }: {
   courseId: string;
   courseSlug: string;
   accessType: string;
   price: number;
   currency: string;
+  firstPreviewLessonId?: string | null;
 }) {
   const router = useRouter();
-  const { tenant, theme, basePath } = useTenantContext();
+  const { tenant, theme, basePath, actor } = useTenantContext();
   const { t } = useTenantCopy();
   const [loading, setLoading] = useState(false);
   const [verifyingReturn, setVerifyingReturn] = useState(false);
@@ -37,7 +40,32 @@ export function EnrollButton({
   const [error, setError] = useState<string | null>(null);
   const [enrolled, setEnrolled] = useState(false);
 
-  const isPaidCourse = accessType === 'paid' && price > 0;
+  const isPaidCourse = accessType === 'paid';
+  const isInviteOnly = accessType === 'invite_only';
+
+  useEffect(() => {
+    if (!actor || !courseId) {
+      setEnrolled(false);
+      return;
+    }
+    let active = true;
+    fetch(`/api/v1/enrollments/courses/${courseId}/progress`, {
+      credentials: 'include',
+      headers: buildTenantClientHeaders(tenant.slug),
+    })
+      .then(async (res) => {
+        if (!active || !res.ok) return;
+        const data = await res.json().catch(() => null);
+        if (active && data?.enrollment) {
+          setEnrolled(true);
+        }
+      })
+      .catch(() => undefined);
+
+    return () => {
+      active = false;
+    };
+  }, [actor, courseId, tenant.slug]);
 
   // Verify hosted checkout redirects (Stripe, PayPal, Standard ePay) server-side
   useEffect(() => {
@@ -77,9 +105,10 @@ export function EnrollButton({
           router.replace(withBasePath(basePath, `/learn/${courseSlug}`));
         } else {
           setError(
-            data.failureReason ||
-              data.message ||
+            extractApiErrorMessage(
+              data.failureReason || data,
               'Payment confirmation pending or invalid.',
+            ),
           );
         }
       })
@@ -111,7 +140,7 @@ export function EnrollButton({
 
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        setError(data.message || 'Unable to enroll right now.');
+        setError(extractApiErrorMessage(data, 'Unable to enroll right now.'));
         return;
       }
 
@@ -138,9 +167,9 @@ export function EnrollButton({
       <div className="space-y-2">
         <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-600">
           <CheckCircle2 className="h-4 w-4" />
-          Payment confirmed &amp; enrolled
+          Enrolled in course
         </div>
-        <Button asChild className="w-full" shape={theme.components.buttonVariant}>
+        <Button asChild className="w-full" size="lg" shape={theme.components.buttonVariant}>
           <Link href={withBasePath(basePath, `/learn/${courseSlug}`)}>
             {t('cta.continue', 'Continue Learning')}
           </Link>
@@ -151,14 +180,47 @@ export function EnrollButton({
 
   const priceText = !isPaidCourse
     ? t('cta.enroll', 'Enroll Now')
-    : `${t('cta.enroll', 'Enroll Now')} — ${new Intl.NumberFormat('en-US', {
-        style: 'currency',
-        currency: currency || 'USD',
-      }).format(price)}`;
+    : price > 0
+      ? `${t('cta.enroll', 'Enroll Now')} — ${new Intl.NumberFormat('en-US', {
+          style: 'currency',
+          currency: currency || 'USD',
+        }).format(price)}`
+      : 'Course Purchase Unavailable';
+
+  if (isInviteOnly) {
+    return (
+      <div className="space-y-3">
+        <div className="rounded-lg border border-border bg-muted/40 p-3 text-center text-xs text-muted-foreground">
+          Invitation required by an administrator to join this program.
+        </div>
+        {firstPreviewLessonId ? (
+          <Button
+            asChild
+            variant="outline"
+            className="w-full"
+            shape={theme.components.buttonVariant}
+          >
+            <Link
+              href={withBasePath(
+                basePath,
+                `/learn/${courseSlug}?lesson=${encodeURIComponent(firstPreviewLessonId)}`,
+              )}
+            >
+              Preview Free Lesson
+            </Link>
+          </Button>
+        ) : null}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-3">
-      {isPaidCourse && showCheckout ? (
+      {isPaidCourse && price <= 0 ? (
+        <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-center text-xs text-amber-800 dark:text-amber-200">
+          Pricing is not configured yet for this paid course.
+        </div>
+      ) : isPaidCourse && showCheckout ? (
         <PaidCheckoutPanel
           courseId={courseId}
           courseSlug={courseSlug}
@@ -187,16 +249,23 @@ export function EnrollButton({
         </Button>
       )}
 
-      <Button
-        asChild
-        variant="outline"
-        className="w-full"
-        shape={theme.components.buttonVariant}
-      >
-        <Link href={withBasePath(basePath, `/learn/${courseSlug}`)}>
-          Open Course Player
-        </Link>
-      </Button>
+      {firstPreviewLessonId ? (
+        <Button
+          asChild
+          variant="outline"
+          className="w-full"
+          shape={theme.components.buttonVariant}
+        >
+          <Link
+            href={withBasePath(
+              basePath,
+              `/learn/${courseSlug}?lesson=${encodeURIComponent(firstPreviewLessonId)}`,
+            )}
+          >
+            Preview Free Lesson
+          </Link>
+        </Button>
+      ) : null}
       {error ? (
         <p className="text-xs text-destructive" role="alert">
           {error}

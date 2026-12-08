@@ -6,22 +6,26 @@ import { usePathname, useRouter } from 'next/navigation';
 import {
   GraduationCap,
   LayoutDashboard,
-  LogOut,
   Menu,
   Moon,
   Sun,
-  User as UserIcon,
   X,
 } from 'lucide-react';
 import { ThemeModePolicy } from '@openlms/types';
 import { Button } from '@/components/ui/button';
+import { UserProfileMenu } from '@/components/tenant/UserProfileMenu';
 import { useTenantContext, useTenantCopy } from '@/components/tenant/TenantContext';
 import { logoutSession } from '@/lib/client/auth-session';
 import { withBasePath } from '@/lib/client/tenant-client';
 
-function ThemeModeToggle() {
+export function ThemeModeToggle() {
   const { theme } = useTenantContext();
-  const [isDark, setIsDark] = useState(false);
+  const [isDark, setIsDark] = useState(() => {
+    if (typeof document !== 'undefined') {
+      return document.documentElement.classList.contains('dark');
+    }
+    return theme.defaultMode === 'dark';
+  });
 
   useEffect(() => {
     const root = document.documentElement;
@@ -53,7 +57,8 @@ function ThemeModeToggle() {
   }
 
   const toggle = () => {
-    const next = !isDark;
+    const currentlyDark = document.documentElement.classList.contains('dark');
+    const next = !currentlyDark;
     document.documentElement.classList.toggle('dark', next);
     window.localStorage.setItem('openlms-color-mode', next ? 'dark' : 'light');
     setIsDark(next);
@@ -75,7 +80,9 @@ function ThemeModeToggle() {
 export function StorefrontFrame({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const isStandaloneFrame =
-    pathname?.includes('/studio') || pathname?.includes('/embed/');
+    pathname?.includes('/studio') ||
+    pathname?.includes('/embed/') ||
+    /\/learn(\/|$)/.test(pathname || '');
 
   if (isStandaloneFrame) {
     return <>{children}</>;
@@ -186,10 +193,11 @@ export function SiteHeader() {
 
         <div className="flex items-center gap-2">
           <ThemeModeToggle />
+          <UserProfileMenu />
 
           {actor ? (
-            <div className="hidden items-center gap-2 md:flex">
-              {isStudioAdmin ? (
+            isStudioAdmin ? (
+              <div className="hidden items-center gap-2 md:flex">
                 <Button
                   asChild
                   size="sm"
@@ -201,27 +209,8 @@ export function SiteHeader() {
                     Admin Studio
                   </Link>
                 </Button>
-              ) : null}
-
-              <Link
-                href={withBasePath(basePath, '/my-learning')}
-                className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/40 px-3 py-1.5 text-xs font-medium text-foreground hover:bg-accent"
-              >
-                <UserIcon className="h-3.5 w-3.5 text-muted-foreground" />
-                {actor.firstName || actor.email}
-              </Link>
-
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={handleSignOut}
-                aria-label="Sign out"
-                title="Sign out"
-              >
-                <LogOut className="h-4 w-4" />
-              </Button>
-            </div>
+              </div>
+            ) : null
           ) : (
             <div className="hidden md:flex md:items-center md:gap-2">
               <Button
@@ -268,6 +257,13 @@ export function SiteHeader() {
             </Link>
             {actor ? (
               <>
+                <Link
+                  href={withBasePath(basePath, '/profile')}
+                  onClick={() => setMobileOpen(false)}
+                  className="text-sm font-medium text-foreground"
+                >
+                  Profile
+                </Link>
                 <Link
                   href={withBasePath(basePath, '/my-learning')}
                   onClick={() => setMobileOpen(false)}

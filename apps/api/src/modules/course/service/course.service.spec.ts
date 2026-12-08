@@ -147,4 +147,38 @@ describe('CourseService', () => {
       service.getManagedCourseById(tenantId, new Types.ObjectId().toHexString()),
     ).rejects.toThrow(NotFoundException);
   });
+
+  it('reorders modules and lessons and invalidates tenant course caches', async () => {
+    const courseId = new Types.ObjectId().toHexString();
+    const moduleId = new Types.ObjectId().toHexString();
+    const l1 = new Types.ObjectId().toHexString();
+    const l2 = new Types.ObjectId().toHexString();
+
+    const repoMock: any = {
+      findByIdLean: jest.fn().mockResolvedValue({
+        _id: courseId,
+        slug: 'pricing-101',
+      }),
+      findModuleById: jest.fn().mockResolvedValue({ _id: moduleId }),
+      reorderModules: jest.fn().mockResolvedValue(undefined),
+      reorderLessons: jest.fn().mockResolvedValue(undefined),
+    };
+
+    const service = new CourseService(repoMock, cacheService);
+
+    await service.reorderModules(tenantId, courseId, [moduleId]);
+    expect(repoMock.reorderModules).toHaveBeenCalledWith(
+      tenantId,
+      courseId,
+      [moduleId],
+    );
+
+    await service.reorderLessons(tenantId, courseId, moduleId, [l2, l1]);
+    expect(repoMock.reorderLessons).toHaveBeenCalledWith(
+      tenantId,
+      courseId,
+      moduleId,
+      [l2, l1],
+    );
+  });
 });

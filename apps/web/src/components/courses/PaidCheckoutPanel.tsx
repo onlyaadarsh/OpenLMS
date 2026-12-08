@@ -15,6 +15,7 @@ import { Label } from '@/components/ui/label';
 import { useTenantContext } from '@/components/tenant/TenantContext';
 import {
   buildTenantClientHeaders,
+  extractApiErrorMessage,
   withBasePath,
 } from '@/lib/client/tenant-client';
 
@@ -181,7 +182,7 @@ export function PaidCheckoutPanel({
 
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(data.message || 'Unable to start checkout.');
+        setError(extractApiErrorMessage(data, 'Unable to start checkout.'));
         return;
       }
 
@@ -245,9 +246,10 @@ export function PaidCheckoutPanel({
               onSuccess();
             } else {
               setError(
-                verified.failureReason ||
-                  verified.message ||
+                extractApiErrorMessage(
+                  verified.failureReason || verified,
                   'Razorpay payment verification failed.',
+                ),
               );
             }
           },

@@ -2,11 +2,14 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Injectable,
   NotFoundException,
   Optional,
   UnauthorizedException,
 } from '@nestjs/common';
+import { createHash, randomBytes } from 'crypto';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { compare } from 'bcrypt';
@@ -16,8 +19,10 @@ import {
   Permission,
   resolvePermissionsForRoles,
   TenantRole,
+  UpdateProfileInput,
 } from '@openlms/types';
 import { logger } from 'src/logger/logger.winston';
+import { CacheService } from 'src/modules/cache/cache.service';
 import { RequestContext } from 'src/modules/common/context/requestContext';
 import { MembershipService } from 'src/modules/membership/membership.service';
 import { NotificationService } from 'src/modules/notification/notification.service';
@@ -32,6 +37,12 @@ export interface RegisterPayload {
   password: string;
 }
 
+const RESET_TOKEN_TTL_MS = 30 * 60 * 1000;
+const RESET_RATE_LIMIT_WINDOW_SECONDS = 15 * 60;
+const RESET_RATE_LIMIT_MAX_ATTEMPTS = 5;
+const GENERIC_FORGOT_PASSWORD_MESSAGE =
+  'If an account matches that email address, a password reset link has been sent.';
+
 @Injectable()
 export class AuthService {
   constructor(
@@ -43,6 +54,7 @@ export class AuthService {
     private readonly requestContext: RequestContext,
     private readonly configService: ConfigService,
     @Optional() private readonly notificationService?: NotificationService,
+    @Optional() private readonly cacheService?: CacheService,
   ) {}
 
   async register(input: RegisterPayload) {
@@ -208,6 +220,40 @@ export class AuthService {
     };
   }
 
+  async updateProfile(actor: AuthenticatedActor, input: UpdateProfileInput) {
+    const rawAvatar = input.profilePictureUrl?.trim() || undefined;
+    if (
+      rawAvatar &&
+      !/^(https?:\/\/|\/api\/v1\/storage\/public\?)/i.test(rawAvatar)
+    ) {
+      throw new BadRequestException(
+        'Profile picture URL must be an https:// URL or uploaded asset path',
+      );
+    }
+
+    const updated = await this.userRepository.updateUserProfile(actor.userId, {
+      first_name: input.firstName.trim(),
+      last_name: input.lastName.trim(),
+      mobile_number: input.mobileNumber?.trim() || undefined,
+      profile_picture_url: rawAvatar,
+    });
+
+    if (!updated) {
+      throw new NotFoundException('User account not found');
+    }
+
+    return {
+      success: true,
+      actor: {
+        ...actor,
+        firstName: updated.first_name,
+        lastName: updated.last_name,
+        mobileNumber: updated.mobile_number || undefined,
+        profilePictureUrl: updated.profile_picture_url || undefined,
+      },
+    };
+  }
+
   async refreshToken(email: string) {
     const user = await this.userRepository.findByEmailWithPassword(email);
     if (!user) {
@@ -231,54 +277,173 @@ export class AuthService {
     };
   }
 
-  async resetPassword(email: string) {
-    const user = await this.userRepository.findByEmailWithPassword(email);
-    if (!user) {
-      throw new NotFoundException('User not found');
+  private hashResetToken(rawToken: string): string {
+    return createHash('sha256').update(rawToken.trim()).digest('hex');
+  }
+
+  private resolveSafeResetBaseUrl(incomingHost?: string): {
+    resetBaseUrl: string;
+    siteOrigin: string;
+  } {
+    const configuredClientBase = (
+      this.configService.get<string>('CLIENT_HOMEPAGE') ||
+      this.configService.get<string>('CLIENT_PAGE') ||
+      'http://localhost:3000'
+    ).replace(/\/+$/, '');
+
+    let configuredOrigin = configuredClientBase;
+    let configuredProtocol = 'https:';
+    try {
+      const parsed = new URL(configuredClientBase);
+      configuredOrigin = parsed.origin;
+      configuredProtocol = parsed.protocol;
+    } catch {
+      configuredOrigin = 'http://localhost:3000';
+      configuredProtocol = 'http:';
     }
 
-    const resetToken = this.jwtService.sign(
-      { email },
-      {
-        secret:
-          this.configService.get<string>('JWT_SECRET_KEY') ||
-          'default_jwt_secret_key',
-        expiresIn: '1h',
-      },
-    );
-    await this.userService.storeResetToken(user.user_id, resetToken);
+    const resolvedSlug = this.requestContext.get('tenantSlug');
+    const resolvedHost = this.requestContext.get('host');
+    const normalizedIncoming = incomingHost?.trim().toLowerCase() ?? '';
+    const incomingHostname = normalizedIncoming.split(':')[0];
+
+    if (
+      resolvedHost &&
+      incomingHostname &&
+      incomingHostname === resolvedHost.toLowerCase() &&
+      normalizedIncoming !== 'localhost' &&
+      !normalizedIncoming.startsWith('localhost:')
+    ) {
+      const origin = `${configuredProtocol}//${normalizedIncoming}`;
+      return { resetBaseUrl: origin, siteOrigin: origin };
+    }
+
+    if (resolvedSlug) {
+      return {
+        resetBaseUrl: `${configuredClientBase}/site/${encodeURIComponent(resolvedSlug)}`,
+        siteOrigin: configuredOrigin,
+      };
+    }
 
     return {
-      success: true,
-      message: 'Password reset link has been sent to your email address',
+      resetBaseUrl: configuredClientBase,
+      siteOrigin: configuredOrigin,
     };
   }
 
-  async confirmResetPassword(token: string, newPassword: string) {
-    try {
-      const decoded = this.jwtService.verify(token, {
-        secret:
-          this.configService.get<string>('JWT_SECRET_KEY') ||
-          'default_jwt_secret_key',
-      });
-      const email = decoded.email;
+  async requestPasswordReset(email: string, incomingHost?: string) {
+    const normalizedEmail = email.trim().toLowerCase();
 
-      const user = await this.userRepository.findByEmailWithPassword(email);
-      if (!user || user.reset_token !== token) {
-        throw new UnauthorizedException('Invalid or expired reset token');
+    if (this.cacheService) {
+      const rateKey = `auth:pw-reset:${createHash('sha256').update(normalizedEmail).digest('hex')}`;
+      const attempts = (await this.cacheService.get<number>(rateKey)) ?? 0;
+      if (attempts >= RESET_RATE_LIMIT_MAX_ATTEMPTS) {
+        throw new HttpException(
+          'Too many password reset requests. Please try again later.',
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
       }
+      await this.cacheService.set(
+        rateKey,
+        attempts + 1,
+        RESET_RATE_LIMIT_WINDOW_SECONDS,
+      );
+    }
 
-      user.password = newPassword;
-      user.reset_token = undefined;
-      await this.userRepository.saveUser(user);
-
+    const user =
+      await this.userRepository.findByEmailWithPassword(normalizedEmail);
+    if (!user || user.status !== 'ACTIVE' || user.is_deleted) {
       return {
         success: true,
-        message: 'Password has been reset successfully',
+        message: GENERIC_FORGOT_PASSWORD_MESSAGE,
       };
-    } catch {
+    }
+
+    const activeTenantId = this.requestContext.get('tenantId');
+    if (activeTenantId && !user.is_super_admin) {
+      const membership = await this.membershipService.getMembership(
+        activeTenantId,
+        String(user._id),
+      );
+      if (!membership || membership.status !== MembershipStatus.ACTIVE) {
+        return {
+          success: true,
+          message: GENERIC_FORGOT_PASSWORD_MESSAGE,
+        };
+      }
+    }
+
+    const rawToken = randomBytes(32).toString('hex');
+    const tokenHash = this.hashResetToken(rawToken);
+    const expiresAt = new Date(Date.now() + RESET_TOKEN_TTL_MS);
+
+    await this.userRepository.setResetTokenHash(user._id, tokenHash, expiresAt);
+
+    const { resetBaseUrl, siteOrigin } =
+      this.resolveSafeResetBaseUrl(incomingHost);
+    const resetUrl = `${resetBaseUrl.replace(/\/+$/, '')}/reset-password?token=${encodeURIComponent(rawToken)}`;
+    const displayName =
+      [user.first_name, user.last_name].filter(Boolean).join(' ') ||
+      user.email;
+
+    if (this.notificationService) {
+      try {
+        await this.notificationService.sendPasswordResetEmail(
+          activeTenantId,
+          user.email,
+          displayName,
+          resetUrl,
+          siteOrigin,
+        );
+      } catch (err) {
+        logger.warn(
+          `Password reset email dispatch error for user ${user._id}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+
+    return {
+      success: true,
+      message: GENERIC_FORGOT_PASSWORD_MESSAGE,
+    };
+  }
+
+  async resetPassword(email: string) {
+    return this.requestPasswordReset(email);
+  }
+
+  async verifyPasswordResetToken(token: string) {
+    if (!token || token.trim().length < 16) {
+      return { valid: false };
+    }
+    const tokenHash = this.hashResetToken(token);
+    const user = await this.userRepository.findByResetTokenHash(tokenHash);
+    return { valid: Boolean(user) };
+  }
+
+  async confirmResetPassword(token: string, newPassword: string) {
+    if (!token || token.trim().length < 16) {
       throw new UnauthorizedException('Invalid or expired reset token');
     }
+    if (!newPassword || newPassword.length < 8) {
+      throw new BadRequestException(
+        'Password must be at least 8 characters long',
+      );
+    }
+
+    const tokenHash = this.hashResetToken(token);
+    const user = await this.userRepository.findByResetTokenHash(tokenHash);
+    if (!user) {
+      throw new UnauthorizedException('Invalid or expired reset token');
+    }
+
+    await this.userRepository.updatePasswordAndClearReset(user, newPassword);
+
+    return {
+      success: true,
+      message:
+        'Password has been reset successfully. You can now sign in with your new password.',
+    };
   }
 
   async signedPayload(payload: any) {

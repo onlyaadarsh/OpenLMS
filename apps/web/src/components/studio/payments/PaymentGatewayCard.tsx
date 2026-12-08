@@ -19,6 +19,13 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
   Card,
   CardContent,
   CardDescription,
@@ -310,40 +317,47 @@ export function PaymentGatewayCard({
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <Label>Signature Algorithm</Label>
-                  <select
-                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                  <Select
                     value={
                       entry.protocolConfig?.signatureAlgorithm ||
                       EpaySignatureAlgorithm.HMAC_SHA256
                     }
-                    onChange={(e) =>
+                    onValueChange={(value) =>
                       updateEpayProtocol({
-                        signatureAlgorithm: e.target
-                          .value as EpaySignatureAlgorithm,
+                        signatureAlgorithm: value as EpaySignatureAlgorithm,
                       })
                     }
                   >
-                    {Object.values(EpaySignatureAlgorithm).map((alg) => (
-                      <option key={alg} value={alg}>
-                        {alg}
-                      </option>
-                    ))}
-                  </select>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Algorithm" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {Object.values(EpaySignatureAlgorithm).map((alg) => (
+                        <SelectItem key={alg} value={alg}>
+                          {alg}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
                 <div className="space-y-1.5">
                   <Label>Digest Encoding</Label>
-                  <select
-                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                  <Select
                     value={entry.protocolConfig?.encoding || EpayEncoding.HEX}
-                    onChange={(e) =>
+                    onValueChange={(value) =>
                       updateEpayProtocol({
-                        encoding: e.target.value as EpayEncoding,
+                        encoding: value as EpayEncoding,
                       })
                     }
                   >
-                    <option value={EpayEncoding.HEX}>hex</option>
-                    <option value={EpayEncoding.BASE64}>base64</option>
-                  </select>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Encoding" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={EpayEncoding.HEX}>hex</SelectItem>
+                      <SelectItem value={EpayEncoding.BASE64}>base64</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </div>
               </div>
             </div>

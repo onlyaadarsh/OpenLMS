@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useRef, useState } from 'react';
 import {
   ButtonVariant,
   CardVariant,
@@ -16,8 +16,19 @@ import {
   THEME_PRESETS,
   ThemePresetId,
 } from '@openlms/theme';
+import { Image as ImageIcon, Loader2, Trash2, Upload } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { useTenantContext } from '@/components/tenant/TenantContext';
+import { buildTenantClientHeaders } from '@/lib/client/tenant-client';
 import { colorToHex, hexToHslTriplet } from '@/lib/studio/color-utils';
 
 const EDITABLE_COLOR_TOKENS: Array<{
@@ -60,6 +71,50 @@ export function ThemeTokensEditor({
   onColorModeChange: (mode: 'light' | 'dark') => void;
   onChange: (nextTheme: ThemeConfig) => void;
 }) {
+  const { tenant } = useTenantContext();
+  const logoInputRef = useRef<HTMLInputElement | null>(null);
+  const faviconInputRef = useRef<HTMLInputElement | null>(null);
+  const [uploadingTarget, setUploadingTarget] = useState<
+    'logoLightUrl' | 'faviconUrl' | null
+  >(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+
+  const handleBrandAssetUpload = async (
+    field: 'logoLightUrl' | 'faviconUrl',
+    file: File | undefined,
+  ) => {
+    if (!file) return;
+    setUploadingTarget(field);
+    setUploadError(null);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const res = await fetch('/api/v1/storage/brand-upload', {
+        method: 'POST',
+        credentials: 'include',
+        headers: buildTenantClientHeaders(tenant.slug),
+        body: formData,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.url) {
+        setUploadError(
+          data.message || 'Unable to upload brand image. Try PNG, JPG, or WebP.',
+        );
+        return;
+      }
+      onChange({
+        ...theme,
+        branding: {
+          ...theme.branding,
+          [field]: data.url,
+        },
+      });
+    } catch {
+      setUploadError('Network error while uploading image.');
+    } finally {
+      setUploadingTarget(null);
+    }
+  };
   const applyPreset = (presetId: ThemePresetId) => {
     const presetTheme = createDefaultThemeConfig(
       theme.branding.brandName,
@@ -129,38 +184,166 @@ export function ThemeTokensEditor({
 
       <div className="space-y-3 border-t border-border pt-4">
         <h3 className="text-sm font-semibold text-foreground">Brand Identity</h3>
+        <div className="space-y-1">
+          <Label htmlFor="studio-brand-name">Brand Name</Label>
+          <Input
+            id="studio-brand-name"
+            value={theme.branding.brandName}
+            onChange={(e) =>
+              onChange({
+                ...theme,
+                branding: { ...theme.branding, brandName: e.target.value },
+              })
+            }
+          />
+        </div>
+
         <div className="grid gap-3 sm:grid-cols-2">
-          <div className="space-y-1">
-            <Label htmlFor="studio-brand-name">Brand Name</Label>
-            <Input
-              id="studio-brand-name"
-              value={theme.branding.brandName}
-              onChange={(e) =>
-                onChange({
-                  ...theme,
-                  branding: { ...theme.branding, brandName: e.target.value },
-                })
-              }
-            />
+          <div className="space-y-1.5 rounded-lg border border-border bg-muted/20 p-3">
+            <Label>Brand Logo</Label>
+            <div className="flex items-center gap-3">
+              {theme.branding.logoLightUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={theme.branding.logoLightUrl}
+                  alt="Brand logo preview"
+                  className="h-10 w-10 rounded-md border border-border bg-background object-contain p-1"
+                />
+              ) : (
+                <div className="flex h-10 w-10 items-center justify-center rounded-md border border-dashed border-border bg-background text-muted-foreground">
+                  <ImageIcon className="h-4 w-4" />
+                </div>
+              )}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <input
+                  ref={logoInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/x-icon"
+                  className="hidden"
+                  onChange={(e) => {
+                    void handleBrandAssetUpload(
+                      'logoLightUrl',
+                      e.target.files?.[0],
+                    );
+                    e.target.value = '';
+                  }}
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={uploadingTarget === 'logoLightUrl'}
+                  onClick={() => logoInputRef.current?.click()}
+                >
+                  {uploadingTarget === 'logoLightUrl' ? (
+                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="mr-1.5 h-3.5 w-3.5" />
+                  )}
+                  {theme.branding.logoLightUrl ? 'Replace Logo' : 'Upload Logo'}
+                </Button>
+                {theme.branding.logoLightUrl ? (
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    aria-label="Remove logo"
+                    onClick={() =>
+                      onChange({
+                        ...theme,
+                        branding: {
+                          ...theme.branding,
+                          logoLightUrl: undefined,
+                        },
+                      })
+                    }
+                  >
+                    <Trash2 className="h-3.5 w-3.5 text-destructive" />
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              PNG, JPG, WebP up to 5MB. Shown in site header and certificates.
+            </p>
           </div>
-          <div className="space-y-1">
-            <Label htmlFor="studio-logo-url">Logo Image URL</Label>
-            <Input
-              id="studio-logo-url"
-              value={theme.branding.logoLightUrl || ''}
-              onChange={(e) =>
-                onChange({
-                  ...theme,
-                  branding: {
-                    ...theme.branding,
-                    logoLightUrl: e.target.value || undefined,
-                  },
-                })
-              }
-              placeholder="https://..."
-            />
+
+          <div className="space-y-1.5 rounded-lg border border-border bg-muted/20 p-3">
+            <Label>Brand Icon / Favicon</Label>
+            <div className="flex items-center gap-3">
+              {theme.branding.faviconUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={theme.branding.faviconUrl}
+                  alt="Brand icon preview"
+                  className="h-10 w-10 rounded-md border border-border bg-background object-contain p-1"
+                />
+              ) : (
+                <div className="flex h-10 w-10 items-center justify-center rounded-md border border-dashed border-border bg-background text-muted-foreground">
+                  <ImageIcon className="h-4 w-4" />
+                </div>
+              )}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <input
+                  ref={faviconInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/x-icon"
+                  className="hidden"
+                  onChange={(e) => {
+                    void handleBrandAssetUpload(
+                      'faviconUrl',
+                      e.target.files?.[0],
+                    );
+                    e.target.value = '';
+                  }}
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={uploadingTarget === 'faviconUrl'}
+                  onClick={() => faviconInputRef.current?.click()}
+                >
+                  {uploadingTarget === 'faviconUrl' ? (
+                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="mr-1.5 h-3.5 w-3.5" />
+                  )}
+                  {theme.branding.faviconUrl ? 'Replace Icon' : 'Upload Icon'}
+                </Button>
+                {theme.branding.faviconUrl ? (
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    aria-label="Remove brand icon"
+                    onClick={() =>
+                      onChange({
+                        ...theme,
+                        branding: {
+                          ...theme.branding,
+                          faviconUrl: undefined,
+                        },
+                      })
+                    }
+                  >
+                    <Trash2 className="h-3.5 w-3.5 text-destructive" />
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              Square icon (PNG or ICO) used in browser tabs.
+            </p>
           </div>
         </div>
+
+        {uploadError ? (
+          <p className="text-xs text-destructive" role="alert">
+            {uploadError}
+          </p>
+        ) : null}
+
         <div className="space-y-1">
           <Label htmlFor="studio-tagline">Tagline</Label>
           <Input
@@ -250,177 +433,211 @@ export function ThemeTokensEditor({
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1">
             <Label htmlFor="heading-font">Heading Font</Label>
-            <select
-              id="heading-font"
+            <Select
               value={theme.typography.headingFont}
-              onChange={(e) =>
+              onValueChange={(value) =>
                 onChange({
                   ...theme,
                   typography: {
                     ...theme.typography,
-                    headingFont: e.target.value,
+                    headingFont: value,
                   },
                 })
               }
-              className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
             >
-              {ALLOWED_FONTS.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.label} ({f.category})
-                </option>
-              ))}
-            </select>
+              <SelectTrigger id="heading-font">
+                <SelectValue placeholder="Heading Font" />
+              </SelectTrigger>
+              <SelectContent>
+                {ALLOWED_FONTS.map((f) => (
+                  <SelectItem key={f.id} value={f.id}>
+                    {f.label} ({f.category})
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
 
           <div className="space-y-1">
             <Label htmlFor="body-font">Body Font</Label>
-            <select
-              id="body-font"
+            <Select
               value={theme.typography.bodyFont}
-              onChange={(e) =>
+              onValueChange={(value) =>
                 onChange({
                   ...theme,
                   typography: {
                     ...theme.typography,
-                    bodyFont: e.target.value,
+                    bodyFont: value,
                   },
                 })
               }
-              className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
             >
-              {ALLOWED_FONTS.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.label} ({f.category})
-                </option>
-              ))}
-            </select>
+              <SelectTrigger id="body-font">
+                <SelectValue placeholder="Body Font" />
+              </SelectTrigger>
+              <SelectContent>
+                {ALLOWED_FONTS.map((f) => (
+                  <SelectItem key={f.id} value={f.id}>
+                    {f.label} ({f.category})
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
 
           <div className="space-y-1">
             <Label htmlFor="font-scale">Text Size Scale</Label>
-            <select
-              id="font-scale"
+            <Select
               value={theme.typography.scale}
-              onChange={(e) =>
+              onValueChange={(value) =>
                 onChange({
                   ...theme,
                   typography: {
                     ...theme.typography,
-                    scale: e.target.value as FontScale,
+                    scale: value as FontScale,
                   },
                 })
               }
-              className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
             >
-              <option value={FontScale.COMPACT}>Compact (15px)</option>
-              <option value={FontScale.DEFAULT}>Default (16px)</option>
-              <option value={FontScale.COMFORTABLE}>Comfortable (17px)</option>
-            </select>
+              <SelectTrigger id="font-scale">
+                <SelectValue placeholder="Text Size Scale" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={FontScale.COMPACT}>Compact (15px)</SelectItem>
+                <SelectItem value={FontScale.DEFAULT}>Default (16px)</SelectItem>
+                <SelectItem value={FontScale.COMFORTABLE}>
+                  Comfortable (17px)
+                </SelectItem>
+              </SelectContent>
+            </Select>
           </div>
 
           <div className="space-y-1">
             <Label htmlFor="shape-radius">Corner Radius</Label>
-            <select
-              id="shape-radius"
+            <Select
               value={theme.shape.radius}
-              onChange={(e) =>
+              onValueChange={(value) =>
                 onChange({
                   ...theme,
-                  shape: { ...theme.shape, radius: e.target.value },
+                  shape: { ...theme.shape, radius: value },
                 })
               }
-              className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
             >
-              {RADIUS_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger id="shape-radius">
+                <SelectValue placeholder="Corner Radius" />
+              </SelectTrigger>
+              <SelectContent>
+                {RADIUS_OPTIONS.map((opt) => (
+                  <SelectItem key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
 
           <div className="space-y-1">
             <Label htmlFor="btn-variant">Button Style</Label>
-            <select
-              id="btn-variant"
+            <Select
               value={theme.components.buttonVariant}
-              onChange={(e) =>
+              onValueChange={(value) =>
                 onChange({
                   ...theme,
                   components: {
                     ...theme.components,
-                    buttonVariant: e.target.value as ButtonVariant,
+                    buttonVariant: value as ButtonVariant,
                   },
                 })
               }
-              className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
             >
-              <option value={ButtonVariant.ROUNDED}>Rounded</option>
-              <option value={ButtonVariant.PILL}>Pill</option>
-              <option value={ButtonVariant.SHARP}>Sharp</option>
-            </select>
+              <SelectTrigger id="btn-variant">
+                <SelectValue placeholder="Button Style" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ButtonVariant.ROUNDED}>Rounded</SelectItem>
+                <SelectItem value={ButtonVariant.PILL}>Pill</SelectItem>
+                <SelectItem value={ButtonVariant.SHARP}>Sharp</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
 
           <div className="space-y-1">
             <Label htmlFor="card-variant">Card Style</Label>
-            <select
-              id="card-variant"
+            <Select
               value={theme.components.cardVariant}
-              onChange={(e) =>
+              onValueChange={(value) =>
                 onChange({
                   ...theme,
                   components: {
                     ...theme.components,
-                    cardVariant: e.target.value as CardVariant,
+                    cardVariant: value as CardVariant,
                   },
                 })
               }
-              className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
             >
-              <option value={CardVariant.BORDERED}>Bordered</option>
-              <option value={CardVariant.ELEVATED}>Elevated Shadow</option>
-              <option value={CardVariant.FLAT}>Flat Surface</option>
-            </select>
+              <SelectTrigger id="card-variant">
+                <SelectValue placeholder="Card Style" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={CardVariant.BORDERED}>Bordered</SelectItem>
+                <SelectItem value={CardVariant.ELEVATED}>
+                  Elevated Shadow
+                </SelectItem>
+                <SelectItem value={CardVariant.FLAT}>Flat Surface</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
 
           <div className="space-y-1">
             <Label htmlFor="mode-policy">Color Mode Policy</Label>
-            <select
-              id="mode-policy"
+            <Select
               value={theme.modePolicy}
-              onChange={(e) =>
+              onValueChange={(value) =>
                 onChange({
                   ...theme,
-                  modePolicy: e.target.value as ThemeModePolicy,
+                  modePolicy: value as ThemeModePolicy,
                 })
               }
-              className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
             >
-              <option value={ThemeModePolicy.USER_TOGGLE}>
-                Allow Learner Toggle
-              </option>
-              <option value={ThemeModePolicy.LIGHT_ONLY}>Light Only</option>
-              <option value={ThemeModePolicy.DARK_ONLY}>Dark Only</option>
-            </select>
+              <SelectTrigger id="mode-policy">
+                <SelectValue placeholder="Color Mode Policy" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ThemeModePolicy.USER_TOGGLE}>
+                  Allow Learner Toggle
+                </SelectItem>
+                <SelectItem value={ThemeModePolicy.LIGHT_ONLY}>
+                  Light Only
+                </SelectItem>
+                <SelectItem value={ThemeModePolicy.DARK_ONLY}>
+                  Dark Only
+                </SelectItem>
+              </SelectContent>
+            </Select>
           </div>
 
           <div className="space-y-1">
             <Label htmlFor="default-mode">Default Mode</Label>
-            <select
-              id="default-mode"
+            <Select
               value={theme.defaultMode}
-              onChange={(e) =>
+              onValueChange={(value) =>
                 onChange({
                   ...theme,
-                  defaultMode: e.target.value as DefaultColorMode,
+                  defaultMode: value as DefaultColorMode,
                 })
               }
-              className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
             >
-              <option value={DefaultColorMode.LIGHT}>Light</option>
-              <option value={DefaultColorMode.DARK}>Dark</option>
-              <option value={DefaultColorMode.SYSTEM}>Match System</option>
-            </select>
+              <SelectTrigger id="default-mode">
+                <SelectValue placeholder="Default Mode" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={DefaultColorMode.LIGHT}>Light</SelectItem>
+                <SelectItem value={DefaultColorMode.DARK}>Dark</SelectItem>
+                <SelectItem value={DefaultColorMode.SYSTEM}>
+                  Match System
+                </SelectItem>
+              </SelectContent>
+            </Select>
           </div>
         </div>
       </div>

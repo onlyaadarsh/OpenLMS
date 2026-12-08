@@ -19,6 +19,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
+import { StudioPageSkeleton } from '@/components/studio/StudioPageSkeleton';
 import { useTenantContext, useTenantCopy } from '@/components/tenant/TenantContext';
 import {
   buildTenantClientHeaders,
@@ -58,6 +59,10 @@ export default function StudioOverviewPage() {
     (sum, c) => sum + (c.total_enrollments || 0),
     0,
   );
+
+  if (loading) {
+    return <StudioPageSkeleton variant="dashboard" />;
+  }
 
   return (
     <div className="mx-auto max-w-6xl space-y-8">

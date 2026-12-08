@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { StudioPageSkeleton } from '@/components/studio/StudioPageSkeleton';
 import { useTenantContext, useTenantCopy } from '@/components/tenant/TenantContext';
 import {
   buildTenantClientHeaders,
@@ -77,6 +78,10 @@ export default function StudioCoursesListPage() {
       c.title.toLowerCase().includes(search.toLowerCase()) ||
       c.category.toLowerCase().includes(search.toLowerCase()),
   );
+
+  if (loading) {
+    return <StudioPageSkeleton variant="table" />;
+  }
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">

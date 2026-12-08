@@ -18,7 +18,9 @@ import { useTenantContext } from '@/components/tenant/TenantContext';
 import { ContrastPanel } from '@/components/studio/ContrastPanel';
 import { ThemeTokensEditor } from '@/components/studio/ThemeTokensEditor';
 import { LayoutBlocksEditor } from '@/components/studio/LayoutBlocksEditor';
+import { StudioPageSkeleton } from '@/components/studio/StudioPageSkeleton';
 import { CopyDictionaryEditor } from '@/components/studio/CopyDictionaryEditor';
+import { AiBrandCopyPanel } from '@/components/studio/ai/AiBrandCopyPanel';
 import {
   ThemeHistoryEntry,
   ThemeHistoryPanel,
@@ -37,6 +39,7 @@ export default function StudioThemeCustomizerPage() {
   );
   const [viewport, setViewport] = useState<'desktop' | 'mobile'>('desktop');
   const [saving, setSaving] = useState(false);
+  const [initialLoading, setInitialLoading] = useState(true);
   const [publishing, setPublishing] = useState(false);
   const [rollingBackVersion, setRollingBackVersion] = useState<number | null>(
     null,
@@ -79,20 +82,24 @@ export default function StudioThemeCustomizerPage() {
   }, [draft, previewColorMode, pushPreview]);
 
   const loadStudioState = useCallback(async () => {
-    const headers = buildTenantClientHeaders(tenant.slug);
-    const [draftRes, historyRes] = await Promise.all([
-      fetch('/api/v1/themes/draft', { credentials: 'include', headers }),
-      fetch('/api/v1/themes/history', { credentials: 'include', headers }),
-    ]);
+    try {
+      const headers = buildTenantClientHeaders(tenant.slug);
+      const [draftRes, historyRes] = await Promise.all([
+        fetch('/api/v1/themes/draft', { credentials: 'include', headers }),
+        fetch('/api/v1/themes/history', { credentials: 'include', headers }),
+      ]);
 
-    if (draftRes.ok) {
-      const data = await draftRes.json();
-      if (data.theme) setDraft(data.theme);
-    }
+      if (draftRes.ok) {
+        const data = await draftRes.json();
+        if (data.theme) setDraft(data.theme);
+      }
 
-    if (historyRes.ok) {
-      const historyData = await historyRes.json();
-      if (Array.isArray(historyData)) setHistory(historyData);
+      if (historyRes.ok) {
+        const historyData = await historyRes.json();
+        if (Array.isArray(historyData)) setHistory(historyData);
+      }
+    } finally {
+      setInitialLoading(false);
     }
   }, [tenant.slug]);
 
@@ -205,6 +212,10 @@ export default function StudioThemeCustomizerPage() {
     }
   };
 
+  if (initialLoading) {
+    return <StudioPageSkeleton variant="split" />;
+  }
+
   const contrastSummary = validateThemeContrast(draft);
 
   return (
@@ -305,10 +316,11 @@ export default function StudioThemeCustomizerPage() {
 
           <div className="rounded-xl border border-border bg-card p-4">
             <Tabs defaultValue="tokens">
-              <TabsList className="grid w-full grid-cols-4">
+              <TabsList className="grid w-full grid-cols-5">
                 <TabsTrigger value="tokens">Theme</TabsTrigger>
                 <TabsTrigger value="layout">Layout</TabsTrigger>
                 <TabsTrigger value="copy">Copy</TabsTrigger>
+                <TabsTrigger value="copilot">AI Copilot</TabsTrigger>
                 <TabsTrigger value="history">History</TabsTrigger>
               </TabsList>
 
@@ -327,6 +339,10 @@ export default function StudioThemeCustomizerPage() {
 
               <TabsContent value="copy" className="pt-2">
                 <CopyDictionaryEditor theme={draft} onChange={setDraft} />
+              </TabsContent>
+
+              <TabsContent value="copilot" className="pt-2">
+                <AiBrandCopyPanel onComplete={loadStudioState} />
               </TabsContent>
 
               <TabsContent value="history" className="pt-2">

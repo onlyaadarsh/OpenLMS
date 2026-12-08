@@ -6,6 +6,13 @@ import type { CertificateTemplateConfig } from '@openlms/types';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 
 export function CertificateDesignerPanel({
   brandName,
@@ -35,19 +42,23 @@ export function CertificateDesignerPanel({
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label>Orientation</Label>
-              <select
-                className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+              <Select
                 value={template.orientation}
-                onChange={(e) =>
+                onValueChange={(value) =>
                   onChange({
                     ...template,
-                    orientation: e.target.value as 'landscape' | 'portrait',
+                    orientation: value as 'landscape' | 'portrait',
                   })
                 }
               >
-                <option value="landscape">Landscape (A4)</option>
-                <option value="portrait">Portrait (A4)</option>
-              </select>
+                <SelectTrigger>
+                  <SelectValue placeholder="Orientation" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="landscape">Landscape (A4)</SelectItem>
+                  <SelectItem value="portrait">Portrait (A4)</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
             <div className="space-y-1.5">
               <Label>Accent Border Color</Label>

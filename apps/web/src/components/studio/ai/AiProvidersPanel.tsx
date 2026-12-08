@@ -7,6 +7,7 @@ import {
   FlaskConical,
   KeyRound,
   Save,
+  Trash2,
   XCircle,
 } from 'lucide-react';
 import {
@@ -25,6 +26,14 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { buildTenantClientHeaders } from '@/lib/client/tenant-client';
 
 export interface AiProviderFormEntry {
@@ -35,6 +44,7 @@ export interface AiProviderFormEntry {
   baseUrl: string;
   enabled: boolean;
   apiKey: string;
+  clearApiKey?: boolean;
   hasApiKey: boolean;
   maskedApiKey?: string;
   usingPlatformFallback: boolean;
@@ -86,10 +96,22 @@ export function AiProvidersPanel({
   onChangeProviderEntry: (provider: AiProviderId, next: AiProviderFormEntry) => void;
   onSave: () => Promise<void>;
 }) {
+  const [selectedTab, setSelectedTab] = useState<string>(activeProvider);
   const [testingProvider, setTestingProvider] = useState<string | null>(null);
   const [testResults, setTestResults] = useState<
     Record<string, { ok: boolean; message: string }>
   >({});
+
+  const activeTabValue =
+    descriptors.find((d) => d.providerId === selectedTab)?.providerId ||
+    descriptors[0]?.providerId ||
+    activeProvider;
+
+  const modelPlaceholderUrl = (id: AiProviderId) => {
+    if (id === AiProviderId.XAI) return 'https://api.x.ai/v1';
+    if (id === AiProviderId.OPENAI_COMPATIBLE) return 'http://localhost:11434/v1';
+    return 'https://api.openai.com/v1';
+  };
 
   const quotaPct = Math.min(
     100,
@@ -153,19 +175,25 @@ export function AiProvidersPanel({
           <div className="grid gap-4 sm:grid-cols-3">
             <div className="space-y-1.5">
               <Label>Active Provider</Label>
-              <select
-                className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+              <Select
                 value={activeProvider}
-                onChange={(e) =>
-                  onChangeActiveProvider(e.target.value as AiProviderId)
-                }
+                onValueChange={(value) => {
+                  const next = value as AiProviderId;
+                  onChangeActiveProvider(next);
+                  setSelectedTab(next);
+                }}
               >
-                {descriptors.map((desc) => (
-                  <option key={desc.providerId} value={desc.providerId}>
-                    {desc.name}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger>
+                  <SelectValue placeholder="Choose provider" />
+                </SelectTrigger>
+                <SelectContent>
+                  {descriptors.map((desc) => (
+                    <SelectItem key={desc.providerId} value={desc.providerId}>
+                      {desc.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <div className="space-y-1.5">
               <Label>Monthly Token Quota</Label>
@@ -208,7 +236,31 @@ export function AiProvidersPanel({
         </CardContent>
       </Card>
 
-      <div className="space-y-4">
+      <Tabs value={activeTabValue} onValueChange={setSelectedTab}>
+        <TabsList className="flex h-auto w-full flex-wrap justify-start gap-1 bg-muted/60 p-1">
+          {descriptors.map((desc) => {
+            const entry = providers[desc.providerId];
+            const isPrimary = activeProvider === desc.providerId;
+            const configured = Boolean(
+              entry?.hasApiKey || entry?.usingPlatformFallback,
+            );
+            return (
+              <TabsTrigger
+                key={desc.providerId}
+                value={desc.providerId}
+                className="flex items-center gap-1.5"
+              >
+                <span>{desc.name}</span>
+                {isPrimary ? (
+                  <span className="h-2 w-2 rounded-full bg-primary" title="Active provider" />
+                ) : configured ? (
+                  <span className="h-2 w-2 rounded-full bg-emerald-500" title="Configured" />
+                ) : null}
+              </TabsTrigger>
+            );
+          })}
+        </TabsList>
+
         {descriptors.map((desc) => {
           const entry = providers[desc.providerId];
           if (!entry) return null;
@@ -216,142 +268,186 @@ export function AiProvidersPanel({
           const testResult = testResults[desc.providerId];
 
           return (
-            <Card
+            <TabsContent
               key={desc.providerId}
-              className={isPrimary ? 'border-primary/40 shadow-sm' : undefined}
+              value={desc.providerId}
+              className="pt-3"
             >
-              <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                <div>
+              <Card
+                className={isPrimary ? 'border-primary/40 shadow-sm' : undefined}
+              >
+                <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <CardTitle className="text-base">{desc.name}</CardTitle>
+                      {isPrimary ? <Badge>Active</Badge> : null}
+                      {entry.hasApiKey && !entry.clearApiKey ? (
+                        <Badge variant="secondary">BYOK Key Saved</Badge>
+                      ) : entry.usingPlatformFallback ? (
+                        <Badge variant="outline">Platform Fallback Key</Badge>
+                      ) : null}
+                    </div>
+                    <CardDescription className="mt-1">
+                      {desc.description}
+                    </CardDescription>
+                  </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <CardTitle className="text-base">{desc.name}</CardTitle>
-                    {isPrimary ? <Badge>Active</Badge> : null}
-                    {entry.hasApiKey ? (
-                      <Badge variant="secondary">BYOK Key Saved</Badge>
-                    ) : entry.usingPlatformFallback ? (
-                      <Badge variant="outline">Platform Fallback Key</Badge>
+                    {!isPrimary ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => onChangeActiveProvider(desc.providerId)}
+                      >
+                        Use as Active
+                      </Button>
                     ) : null}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={testingProvider === desc.providerId}
+                      onClick={() => handleTest(desc.providerId)}
+                    >
+                      <FlaskConical className="mr-1.5 h-3.5 w-3.5" />
+                      {testingProvider === desc.providerId
+                        ? 'Testing...'
+                        : 'Test Connection'}
+                    </Button>
                   </div>
-                  <CardDescription className="mt-1">
-                    {desc.description}
-                  </CardDescription>
-                </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={testingProvider === desc.providerId}
-                  onClick={() => handleTest(desc.providerId)}
-                >
-                  <FlaskConical className="mr-1.5 h-3.5 w-3.5" />
-                  {testingProvider === desc.providerId
-                    ? 'Testing...'
-                    : 'Test Connection'}
-                </Button>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="grid gap-4 sm:grid-cols-3">
-                  <div className="space-y-1.5">
-                    <Label>Chat / Generation Model</Label>
-                    <Input
-                      value={entry.model}
-                      onChange={(e) =>
-                        onChangeProviderEntry(desc.providerId, {
-                          ...entry,
-                          model: e.target.value,
-                        })
-                      }
-                      placeholder={desc.defaultModel}
-                    />
-                  </div>
-                  {desc.supportsEmbeddings ? (
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="grid gap-4 sm:grid-cols-3">
                     <div className="space-y-1.5">
-                      <Label>Embedding Model</Label>
+                      <Label>Chat / Generation Model</Label>
                       <Input
-                        value={entry.embeddingModel}
+                        value={entry.model}
                         onChange={(e) =>
                           onChangeProviderEntry(desc.providerId, {
                             ...entry,
-                            embeddingModel: e.target.value,
+                            model: e.target.value,
                           })
                         }
-                        placeholder={desc.defaultEmbeddingModel || ''}
+                        placeholder={desc.defaultModel}
+                      />
+                    </div>
+                    {desc.supportsEmbeddings ? (
+                      <div className="space-y-1.5">
+                        <Label>Embedding Model</Label>
+                        <Input
+                          value={entry.embeddingModel}
+                          onChange={(e) =>
+                            onChangeProviderEntry(desc.providerId, {
+                              ...entry,
+                              embeddingModel: e.target.value,
+                            })
+                          }
+                          placeholder={desc.defaultEmbeddingModel || ''}
+                        />
+                      </div>
+                    ) : null}
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <Label className="flex items-center gap-1">
+                          <KeyRound className="h-3 w-3 text-primary" />
+                          BYOK API Key
+                        </Label>
+                        {entry.maskedApiKey && !entry.clearApiKey ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onChangeProviderEntry(desc.providerId, {
+                                ...entry,
+                                apiKey: '',
+                                clearApiKey: true,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 text-[11px] text-destructive hover:underline"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                            Clear ({entry.maskedApiKey})
+                          </button>
+                        ) : entry.clearApiKey ? (
+                          <span className="text-[11px] text-muted-foreground">
+                            Will remove on save
+                          </span>
+                        ) : null}
+                      </div>
+                      <Input
+                        type="password"
+                        value={entry.apiKey}
+                        onChange={(e) =>
+                          onChangeProviderEntry(desc.providerId, {
+                            ...entry,
+                            apiKey: e.target.value,
+                            clearApiKey: false,
+                          })
+                        }
+                        placeholder={
+                          entry.maskedApiKey && !entry.clearApiKey
+                            ? `Leave blank to keep (${entry.maskedApiKey})`
+                            : 'Enter encrypted BYOK key'
+                        }
+                      />
+                    </div>
+                  </div>
+
+                  {desc.supportsCustomBaseUrl ? (
+                    <div className="space-y-1.5">
+                      <Label>
+                        Custom Endpoint Base URL
+                        {desc.providerId === AiProviderId.OPENAI_COMPATIBLE
+                          ? ' *'
+                          : ' (Optional)'}
+                      </Label>
+                      <Input
+                        value={entry.baseUrl}
+                        onChange={(e) =>
+                          onChangeProviderEntry(desc.providerId, {
+                            ...entry,
+                            baseUrl: e.target.value,
+                          })
+                        }
+                        placeholder={modelPlaceholderUrl(desc.providerId)}
                       />
                     </div>
                   ) : null}
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <Label className="flex items-center gap-1">
-                        <KeyRound className="h-3 w-3 text-primary" />
-                        BYOK API Key
-                      </Label>
-                      {entry.maskedApiKey ? (
-                        <span className="font-mono text-[11px] text-muted-foreground">
-                          Saved: {entry.maskedApiKey}
-                        </span>
-                      ) : null}
-                    </div>
-                    <Input
-                      type="password"
-                      value={entry.apiKey}
+
+                  <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <input
+                      type="checkbox"
+                      checked={isPrimary || entry.enabled}
+                      disabled={isPrimary}
                       onChange={(e) =>
                         onChangeProviderEntry(desc.providerId, {
                           ...entry,
-                          apiKey: e.target.value,
+                          enabled: e.target.checked,
                         })
                       }
-                      placeholder={
-                        entry.maskedApiKey
-                          ? `Leave blank to keep (${entry.maskedApiKey})`
-                          : 'Enter encrypted BYOK key'
-                      }
                     />
-                  </div>
-                </div>
+                    Keep {desc.name} enabled for fallback or connection testing
+                  </label>
 
-                {desc.supportsCustomBaseUrl ? (
-                  <div className="space-y-1.5">
-                    <Label>
-                      Custom Endpoint Base URL
-                      {desc.providerId === AiProviderId.OPENAI_COMPATIBLE
-                        ? ' *'
-                        : ' (Optional)'}
-                    </Label>
-                    <Input
-                      value={entry.baseUrl}
-                      onChange={(e) =>
-                        onChangeProviderEntry(desc.providerId, {
-                          ...entry,
-                          baseUrl: e.target.value,
-                        })
-                      }
-                      placeholder={
-                        desc.providerId === AiProviderId.OPENAI_COMPATIBLE
-                          ? 'http://localhost:11434/v1'
-                          : 'https://api.openai.com/v1'
-                      }
-                    />
-                  </div>
-                ) : null}
-
-                {testResult ? (
-                  <p
-                    className={`inline-flex items-center gap-1.5 text-xs font-medium ${
-                      testResult.ok ? 'text-emerald-600' : 'text-destructive'
-                    }`}
-                  >
-                    {testResult.ok ? (
-                      <CheckCircle2 className="h-4 w-4" />
-                    ) : (
-                      <XCircle className="h-4 w-4" />
-                    )}
-                    {testResult.message}
-                  </p>
-                ) : null}
-              </CardContent>
-            </Card>
+                  {testResult ? (
+                    <p
+                      className={`inline-flex items-center gap-1.5 text-xs font-medium ${
+                        testResult.ok ? 'text-emerald-600' : 'text-destructive'
+                      }`}
+                    >
+                      {testResult.ok ? (
+                        <CheckCircle2 className="h-4 w-4" />
+                      ) : (
+                        <XCircle className="h-4 w-4" />
+                      )}
+                      {testResult.message}
+                    </p>
+                  ) : null}
+                </CardContent>
+              </Card>
+            </TabsContent>
           );
         })}
-      </div>
+      </Tabs>
 
       <Card>
         <CardHeader>

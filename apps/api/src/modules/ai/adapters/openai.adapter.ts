@@ -17,10 +17,11 @@ const OPENAI_DEFAULT_BASE_URL = 'https://api.openai.com/v1';
 abstract class BaseOpenAiCompatibleAdapter implements AiProviderAdapter {
   abstract readonly providerId: AiProviderId;
   abstract readonly descriptor: AiProviderDescriptor;
+  protected readonly defaultBaseUrl: string = OPENAI_DEFAULT_BASE_URL;
 
   protected resolveBaseUrl(reqBaseUrl?: string): string {
-    const raw = (reqBaseUrl || OPENAI_DEFAULT_BASE_URL).replace(/\/$/, '');
-    if (raw !== OPENAI_DEFAULT_BASE_URL) {
+    const raw = (reqBaseUrl || this.defaultBaseUrl).replace(/\/$/, '');
+    if (raw !== this.defaultBaseUrl) {
       assertSafeGatewayUrl(raw);
     }
     return raw;
@@ -154,7 +155,8 @@ abstract class BaseOpenAiCompatibleAdapter implements AiProviderAdapter {
     const systemPrompt = `${req.systemPrompt ? `${req.systemPrompt}\n\n` : ''}Respond strictly with a single valid JSON object.`;
     const res = await this.generateText(
       { ...req, systemPrompt },
-      this.providerId === AiProviderId.OPENAI,
+      this.providerId === AiProviderId.OPENAI ||
+        this.providerId === AiProviderId.XAI,
     );
 
     return {
@@ -166,6 +168,11 @@ abstract class BaseOpenAiCompatibleAdapter implements AiProviderAdapter {
   }
 
   async embedTexts(req: AiEmbedRequest): Promise<AiEmbedResponse> {
+    if (!this.descriptor.supportsEmbeddings) {
+      throw new BadRequestException(
+        `${this.descriptor.name} does not support embeddings API; configure Gemini or OpenAI for RAG indexing`,
+      );
+    }
     const baseUrl = this.resolveBaseUrl(req.baseUrl);
     const model =
       req.model || this.descriptor.defaultEmbeddingModel || 'text-embedding-3-small';
@@ -213,6 +220,22 @@ export class OpenAiAdapter extends BaseOpenAiCompatibleAdapter {
     defaultModel: 'gpt-4o-mini',
     defaultEmbeddingModel: 'text-embedding-3-small',
     supportsEmbeddings: true,
+    supportsCustomBaseUrl: true,
+  };
+}
+
+@Injectable()
+export class XaiAdapter extends BaseOpenAiCompatibleAdapter {
+  readonly providerId = AiProviderId.XAI;
+  protected override readonly defaultBaseUrl = 'https://api.x.ai/v1';
+
+  readonly descriptor: AiProviderDescriptor = {
+    providerId: AiProviderId.XAI,
+    name: 'xAI (Grok)',
+    description:
+      'Grok-3 and Grok-2 chat models with JSON structured outputs via api.x.ai.',
+    defaultModel: 'grok-3-mini',
+    supportsEmbeddings: false,
     supportsCustomBaseUrl: true,
   };
 }

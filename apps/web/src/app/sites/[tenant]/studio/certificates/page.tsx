@@ -11,8 +11,8 @@ import type {
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { CertificateDesignerPanel } from '@/components/studio/certificates/CertificateDesignerPanel';
-import { EmailDesignerPanel } from '@/components/studio/certificates/EmailDesignerPanel';
 import { IssuedCertificatesPanel } from '@/components/studio/certificates/IssuedCertificatesPanel';
+import { StudioPageSkeleton } from '@/components/studio/StudioPageSkeleton';
 import { useTenantContext } from '@/components/tenant/TenantContext';
 import { buildTenantClientHeaders } from '@/lib/client/tenant-client';
 
@@ -29,7 +29,6 @@ export default function StudioCertificatesPage() {
   const [draftTheme, setDraftTheme] = useState<ThemeConfig | null>(null);
   const [certTemplate, setCertTemplate] =
     useState<CertificateTemplateConfig>(DEFAULT_CERT_TEMPLATE);
-  const [emailTheme, setEmailTheme] = useState<EmailThemeConfig>({});
   const [certificates, setCertificates] = useState<CertificateDetail[]>([]);
 
   const [loading, setLoading] = useState(true);
@@ -66,7 +65,6 @@ export default function StudioCertificatesPage() {
         ...DEFAULT_CERT_TEMPLATE,
         ...(loadedTheme.certificateTemplate || {}),
       });
-      setEmailTheme(loadedTheme.emailTheme || {});
 
       if (certsRes.ok) {
         const certsData = await certsRes.json().catch(() => []);
@@ -100,7 +98,6 @@ export default function StudioCertificatesPage() {
       const nextTheme: ThemeConfig = {
         ...draftTheme,
         certificateTemplate: certTemplate,
-        emailTheme,
       };
 
       const saveRes = await fetch('/api/v1/themes/draft', {
@@ -125,9 +122,7 @@ export default function StudioCertificatesPage() {
         throw new Error(data.message || 'Unable to publish template updates.');
       }
 
-      setStatusMessage(
-        'Certificate design & email branding saved and published.',
-      );
+      setStatusMessage('Certificate design saved and published.');
       await loadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Save failed.');
@@ -142,11 +137,11 @@ export default function StudioCertificatesPage() {
         <div>
           <h1 className="flex items-center gap-2 font-heading text-2xl font-bold text-foreground">
             <Award className="h-6 w-6 text-primary" />
-            Certificates &amp; Branded Emails
+            Certificates &amp; Credentials
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Customize completion certificate layouts, transactional email themes,
-            and manage issued credentials.
+            Customize completion certificate layouts, signatories, and manage
+            issued learner credentials.
           </p>
         </div>
 
@@ -155,7 +150,7 @@ export default function StudioCertificatesPage() {
           disabled={loading || saving || !draftTheme}
         >
           <Save className="mr-2 h-4 w-4" />
-          {saving ? 'Publishing...' : 'Save & Publish Templates'}
+          {saving ? 'Publishing...' : 'Save & Publish Certificates'}
         </Button>
       </div>
 
@@ -176,12 +171,11 @@ export default function StudioCertificatesPage() {
       ) : null}
 
       {loading || !draftTheme ? (
-        <div className="h-64 animate-pulse rounded-xl border border-border bg-muted/40" />
+        <StudioPageSkeleton variant="tabs" />
       ) : (
         <Tabs defaultValue="designer">
           <TabsList>
             <TabsTrigger value="designer">Certificate Designer</TabsTrigger>
-            <TabsTrigger value="emails">Email Branding &amp; Logs</TabsTrigger>
             <TabsTrigger value="issued">
               Issued Credentials ({certificates.length})
             </TabsTrigger>
@@ -193,14 +187,6 @@ export default function StudioCertificatesPage() {
               template={certTemplate}
               primaryColor={draftTheme.colors.light.primary}
               onChange={setCertTemplate}
-            />
-          </TabsContent>
-
-          <TabsContent value="emails" className="pt-3">
-            <EmailDesignerPanel
-              tenantSlug={tenant.slug}
-              emailTheme={emailTheme}
-              onChange={setEmailTheme}
             />
           </TabsContent>
 

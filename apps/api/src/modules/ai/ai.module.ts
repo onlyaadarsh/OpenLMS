@@ -7,7 +7,11 @@ import { TenantModule } from 'src/modules/tenant/tenant.module';
 import { AnthropicAdapter } from './adapters/anthropic.adapter';
 import { AiProviderRegistry } from './adapters/ai-provider.registry';
 import { GeminiAdapter } from './adapters/gemini.adapter';
-import { OpenAiAdapter, OpenAiCompatibleAdapter } from './adapters/openai.adapter';
+import {
+  OpenAiAdapter,
+  OpenAiCompatibleAdapter,
+  XaiAdapter,
+} from './adapters/openai.adapter';
 import { AiController } from './ai.controller';
 import { MongoHybridVectorStore } from './rag/mongo-hybrid-vector-store';
 import { VectorStoreAdapter } from './rag/vector-store.interface';
@@ -41,6 +45,7 @@ import { AiTutorService } from './service/ai-tutor.service';
     GeminiAdapter,
     OpenAiAdapter,
     AnthropicAdapter,
+    XaiAdapter,
     OpenAiCompatibleAdapter,
     AiProviderRegistry,
     AiRepository,

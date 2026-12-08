@@ -14,6 +14,13 @@ import {
 } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { buildTenantClientHeaders } from '@/lib/client/tenant-client';
 
 interface EmailLogItem {
@@ -216,21 +223,30 @@ export function EmailDesignerPanel({
               ) : null}
             </div>
             <div className="flex items-center gap-2">
-              <select
-                className="h-9 rounded-md border border-input bg-background px-2.5 text-xs"
+              <Select
                 value={templateType}
-                onChange={(e) =>
-                  setTemplateType(e.target.value as EmailTemplateType)
+                onValueChange={(value) =>
+                  setTemplateType(value as EmailTemplateType)
                 }
               >
-                <option value={EmailTemplateType.WELCOME}>Welcome Email</option>
-                <option value={EmailTemplateType.ENROLLMENT_RECEIPT}>
-                  Enrollment Receipt
-                </option>
-                <option value={EmailTemplateType.CERTIFICATE_EARNED}>
-                  Certificate Earned
-                </option>
-              </select>
+                <SelectTrigger className="h-9 w-[170px] text-xs">
+                  <SelectValue placeholder="Email template" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={EmailTemplateType.WELCOME}>
+                    Welcome Email
+                  </SelectItem>
+                  <SelectItem value={EmailTemplateType.ENROLLMENT_RECEIPT}>
+                    Enrollment Receipt
+                  </SelectItem>
+                  <SelectItem value={EmailTemplateType.CERTIFICATE_EARNED}>
+                    Certificate Earned
+                  </SelectItem>
+                  <SelectItem value={EmailTemplateType.PASSWORD_RESET}>
+                    Password Reset
+                  </SelectItem>
+                </SelectContent>
+              </Select>
               <Button
                 type="button"
                 size="icon"

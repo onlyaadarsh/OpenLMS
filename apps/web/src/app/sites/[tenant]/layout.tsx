@@ -86,12 +86,31 @@ export default async function TenantSiteLayout({
   }
 
   const forceDark =
-    themeBundle.theme.modePolicy === ThemeModePolicy.DARK_ONLY ||
-    (themeBundle.theme.modePolicy === ThemeModePolicy.USER_TOGGLE &&
-      themeBundle.theme.defaultMode === 'dark');
+    themeBundle.theme.modePolicy === ThemeModePolicy.DARK_ONLY;
+  const themeInitScript = `
+(function() {
+  try {
+    var policy = ${JSON.stringify(themeBundle.theme.modePolicy)};
+    var defMode = ${JSON.stringify(themeBundle.theme.defaultMode)};
+    var root = document.documentElement;
+    if (policy === 'dark_only') { root.classList.add('dark'); return; }
+    if (policy === 'light_only') { root.classList.remove('dark'); return; }
+    var saved = window.localStorage.getItem('openlms-color-mode');
+    var useDark = saved ? saved === 'dark' : (defMode === 'dark' || (defMode === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches));
+    root.classList.toggle('dark', Boolean(useDark));
+  } catch (e) {}
+})();`;
 
   return (
-    <div className={forceDark ? 'dark min-h-screen flex flex-col bg-background text-foreground' : 'min-h-screen flex flex-col bg-background text-foreground'}>
+    <div
+      id="openlms-site-root"
+      className={
+        forceDark
+          ? 'dark min-h-screen flex flex-col bg-background text-foreground'
+          : 'min-h-screen flex flex-col bg-background text-foreground'
+      }
+    >
+      <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       <style
         id="openlms-theme"
         dangerouslySetInnerHTML={{ __html: themeBundle.css }}

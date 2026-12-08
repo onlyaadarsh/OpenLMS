@@ -250,9 +250,21 @@ export class ScormAdapter {
           `    <resource identifier="${escapeXml(resId)}" type="webcontent" adlcp:scormtype="sco" href="${href}">\n      <file href="${href}"/>\n      <file href="shared/scorm-api-bridge.js"/>\n    </resource>`,
         );
 
+        const blockSummary = Array.isArray(lesson.content?.blocks)
+          ? lesson.content.blocks
+              .map((b: Record<string, any>) =>
+                [b.title, b.subtitle, b.markdown, b.body, b.promptMarkdown, b.caption]
+                  .filter(Boolean)
+                  .join('\n'),
+              )
+              .filter(Boolean)
+              .join('\n\n')
+          : '';
+
         const bodyHtml = escapeXml(
           String(
-            lesson.content?.markdown ||
+            blockSummary ||
+              lesson.content?.markdown ||
               lesson.content?.transcript ||
               lesson.content?.promptMarkdown ||
               `Lesson ${lessonCount}: ${lesson.title}`,

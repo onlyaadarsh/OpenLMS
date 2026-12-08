@@ -136,8 +136,9 @@ export function AiBrandCopyPanel({
         return;
       }
 
+      await onComplete();
       setAppliedNotice(
-        'Applied colors, hero copy, and terminology to your Draft Theme. Open Brand & Theme Studio to preview and publish.',
+        'Applied colors, hero copy, and terminology to your Draft Theme. Preview the changes and click Publish Live.',
       );
     } finally {
       setApplying(false);

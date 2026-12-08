@@ -5,6 +5,7 @@ export enum EmailTemplateType {
   WELCOME = 'welcome',
   ENROLLMENT_RECEIPT = 'enrollment_receipt',
   CERTIFICATE_EARNED = 'certificate_earned',
+  PASSWORD_RESET = 'password_reset',
 }
 
 export const IssueCertificateInputSchema = z.object({

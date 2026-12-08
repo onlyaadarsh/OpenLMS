@@ -97,6 +97,67 @@ export function extractLessonTextSegments(lesson: {
     });
   }
 
+  if (typeof content.summary === 'string' && content.summary.trim()) {
+    const clean = normalizePlainText(content.summary);
+    if (clean) {
+      segments.push({
+        sourceType: KnowledgeSourceType.ARTICLE,
+        text: `${lesson.title || 'Lesson'} overview. ${clean}`,
+      });
+    }
+  }
+
+  if (Array.isArray(content.blocks) && content.blocks.length > 0) {
+    const blockLines: string[] = [];
+    for (const block of content.blocks) {
+      if (!block || typeof block !== 'object') continue;
+      if (block.kind === 'heading' && block.title) {
+        blockLines.push(
+          [block.title, block.subtitle].filter(Boolean).join(' — '),
+        );
+      } else if (block.kind === 'text' && block.markdown) {
+        blockLines.push(
+          [block.title, normalizePlainText(block.markdown)]
+            .filter(Boolean)
+            .join(': '),
+        );
+      } else if (block.kind === 'callout' && block.body) {
+        blockLines.push(
+          [block.title, normalizePlainText(block.body)]
+            .filter(Boolean)
+            .join(': '),
+        );
+      } else if (block.kind === 'image' && (block.caption || block.title)) {
+        blockLines.push([block.title, block.caption].filter(Boolean).join(': '));
+      } else if (block.kind === 'video' && block.transcript) {
+        segments.push({
+          sourceType: KnowledgeSourceType.TRANSCRIPT,
+          text: `${lesson.title || 'Lesson'} video. ${normalizePlainText(block.transcript)}`,
+        });
+      } else if (block.kind === 'quiz' && Array.isArray(block.questions)) {
+        for (const q of block.questions) {
+          if (q?.prompt) {
+            blockLines.push(
+              `Knowledge check: ${q.prompt}${q.explanation ? ` (${q.explanation})` : ''}`,
+            );
+          }
+        }
+      } else if (block.kind === 'coding' && block.promptMarkdown) {
+        segments.push({
+          sourceType: KnowledgeSourceType.ASSIGNMENT,
+          text: `${block.title || lesson.title || 'Coding Challenge'} (${block.language || 'code'}). ${normalizePlainText(block.promptMarkdown)}`,
+        });
+      }
+    }
+
+    if (blockLines.length > 0) {
+      segments.push({
+        sourceType: KnowledgeSourceType.ARTICLE,
+        text: `${lesson.title || 'Lesson'}. ${blockLines.join('. ')}`,
+      });
+    }
+  }
+
   return segments;
 }
 

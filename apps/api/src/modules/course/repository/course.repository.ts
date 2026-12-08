@@ -385,4 +385,50 @@ export class CourseRepository {
     });
     return Boolean(deleted);
   }
+
+  async reorderModules(
+    tenantId: string,
+    courseId: string,
+    orderedIds: string[],
+  ): Promise<void> {
+    const validIds = orderedIds.filter((id) => Types.ObjectId.isValid(id));
+    if (validIds.length === 0) return;
+
+    await this.moduleModel.bulkWrite(
+      validIds.map((id, index) => ({
+        updateOne: {
+          filter: {
+            _id: new Types.ObjectId(id),
+            course_id: new Types.ObjectId(courseId),
+            tenant_id: new Types.ObjectId(tenantId),
+          },
+          update: { $set: { sequence: index } },
+        },
+      })),
+    );
+  }
+
+  async reorderLessons(
+    tenantId: string,
+    courseId: string,
+    moduleId: string,
+    orderedIds: string[],
+  ): Promise<void> {
+    const validIds = orderedIds.filter((id) => Types.ObjectId.isValid(id));
+    if (validIds.length === 0) return;
+
+    await this.lessonModel.bulkWrite(
+      validIds.map((id, index) => ({
+        updateOne: {
+          filter: {
+            _id: new Types.ObjectId(id),
+            course_id: new Types.ObjectId(courseId),
+            module_id: new Types.ObjectId(moduleId),
+            tenant_id: new Types.ObjectId(tenantId),
+          },
+          update: { $set: { sequence: index } },
+        },
+      })),
+    );
+  }
 }

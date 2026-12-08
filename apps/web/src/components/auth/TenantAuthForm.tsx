@@ -140,7 +140,17 @@ export function TenantAuthForm({ mode }: { mode: 'login' | 'register' }) {
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="password">Password</Label>
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="password">Password</Label>
+                {mode === 'login' ? (
+                  <Link
+                    href={withBasePath(basePath, '/forgot-password')}
+                    className="text-xs font-medium text-primary hover:underline"
+                  >
+                    Forgot password?
+                  </Link>
+                ) : null}
+              </div>
               <Input
                 id="password"
                 type="password"

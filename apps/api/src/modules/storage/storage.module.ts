@@ -19,6 +19,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags } from '@nestjs/swagger';
+import * as path from 'path';
 import { AuthenticatedActor, Permission } from '@openlms/types';
 import { Request, Response } from 'express';
 import { z } from 'zod';
@@ -42,6 +43,17 @@ const PresignUploadSchema = z.object({
   contentType: z.string().trim().min(1).max(120),
   folder: z.string().trim().min(1).max(40).default('media'),
 });
+
+const ALLOWED_BRAND_IMAGE_MIMES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/jpg',
+  'image/webp',
+  'image/x-icon',
+  'image/vnd.microsoft.icon',
+]);
+
+const MAX_BRAND_IMAGE_BYTES = 5 * 1024 * 1024;
 
 @ApiTags('Storage')
 @Controller('storage')
@@ -118,6 +130,163 @@ export class StorageController {
     };
   }
 
+  @Post('brand-upload')
+  @UseGuards(JwtAuthGuard, TenantGuard, PermissionGuard)
+  @RequirePermissions(Permission.THEME_WRITE)
+  @UseInterceptors(FileInterceptor('file'))
+  async uploadBrandImage(
+    @CurrentActor() actor: AuthenticatedActor,
+    @UploadedFile() file: Express.Multer.File,
+  ) {
+    if (!file) {
+      throw new BadRequestException('Brand image file is required');
+    }
+    if (file.size > MAX_BRAND_IMAGE_BYTES) {
+      throw new BadRequestException('Brand image must be 5 MB or smaller');
+    }
+    if (!ALLOWED_BRAND_IMAGE_MIMES.has(file.mimetype)) {
+      throw new BadRequestException(
+        'Unsupported brand image format. Upload PNG, JPG, WebP, or ICO.',
+      );
+    }
+
+    const tenantId = this.requestContext.get('tenantId')!;
+    const key = this.storage.buildTenantKey(
+      tenantId,
+      'brand',
+      file.originalname,
+    );
+    const shouldOptimize =
+      file.mimetype === 'image/png' ||
+      file.mimetype === 'image/jpeg' ||
+      file.mimetype === 'image/jpg' ||
+      file.mimetype === 'image/webp';
+
+    const uploaded = await this.storage.uploadBuffer({
+      key,
+      buffer: file.buffer,
+      contentType: file.mimetype,
+      optimizeImage: shouldOptimize,
+    });
+
+    const publicUrl = `/api/v1/storage/public?key=${encodeURIComponent(uploaded.key)}`;
+    const asset = await this.assetsService.createAssetsRecord({
+      name: file.originalname,
+      url: publicUrl,
+      storage: this.configService.get<string>('STORAGE') || 'local',
+      size: file.size,
+      type: file.mimetype,
+      key: uploaded.key,
+      userId: actor.userId,
+    });
+
+    return {
+      id: String(asset._id),
+      key: uploaded.key,
+      url: publicUrl,
+      mimeType: file.mimetype,
+      size: file.size,
+    };
+  }
+
+  @Post('avatar-upload')
+  @UseGuards(JwtAuthGuard)
+  @UseInterceptors(FileInterceptor('file'))
+  async uploadAvatarImage(
+    @CurrentActor() actor: AuthenticatedActor,
+    @UploadedFile() file: Express.Multer.File,
+  ) {
+    if (!file) {
+      throw new BadRequestException('Avatar image file is required');
+    }
+    if (file.size > MAX_BRAND_IMAGE_BYTES) {
+      throw new BadRequestException('Profile picture must be 5 MB or smaller');
+    }
+    if (
+      ![
+        'image/png',
+        'image/jpeg',
+        'image/jpg',
+        'image/webp',
+      ].includes(file.mimetype)
+    ) {
+      throw new BadRequestException(
+        'Unsupported image format. Upload PNG, JPG, or WebP.',
+      );
+    }
+
+    const scopeTenant = this.requestContext.get('tenantId') || 'global';
+    const key = this.storage.buildTenantKey(
+      scopeTenant,
+      'avatars',
+      `${actor.userId}-${file.originalname}`,
+    );
+
+    const uploaded = await this.storage.uploadBuffer({
+      key,
+      buffer: file.buffer,
+      contentType: file.mimetype,
+      optimizeImage: true,
+    });
+
+    const publicUrl = `/api/v1/storage/public?key=${encodeURIComponent(uploaded.key)}`;
+    const asset = await this.assetsService.createAssetsRecord({
+      name: file.originalname,
+      url: publicUrl,
+      storage: this.configService.get<string>('STORAGE') || 'local',
+      size: file.size,
+      type: file.mimetype,
+      key: uploaded.key,
+      userId: actor.userId,
+    });
+
+    return {
+      id: String(asset._id),
+      key: uploaded.key,
+      url: publicUrl,
+      mimeType: file.mimetype,
+      size: file.size,
+    };
+  }
+
+  @Get('public')
+  async servePublicBrandAsset(
+    @Query('key') key: string,
+    @Res() res: Response,
+  ) {
+    const cleanKey = (key || '').trim().replace(/^\/+/, '');
+    if (
+      !cleanKey ||
+      cleanKey.includes('..') ||
+      !/^tenants\/[a-zA-Z0-9_-]+\/(brand|avatars)\/[^/]+$/.test(cleanKey)
+    ) {
+      throw new ForbiddenException('Only tenant brand and avatar assets are public');
+    }
+
+    if (!(this.storage instanceof LocalStorageService)) {
+      const signed = await this.storage.getSignedDownloadUrl({
+        key: cleanKey,
+        expiresInSeconds: 3600,
+      });
+      return res.redirect(signed);
+    }
+
+    const data = await this.storage.readLocalFile(cleanKey);
+    const header = data.subarray(0, 12).toString('ascii');
+    if (header.startsWith('RIFF') && header.includes('WEBP')) {
+      res.type('image/webp');
+    } else if (data[0] === 0x89 && data[1] === 0x50) {
+      res.type('image/png');
+    } else if (data[0] === 0xff && data[1] === 0xd8) {
+      res.type('image/jpeg');
+    } else {
+      const ext = path.extname(cleanKey);
+      if (ext) res.type(ext);
+    }
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    return res.send(data);
+  }
+
   @Put('local/upload')
   async handleLocalSignedPut(
     @Query('key') key: string,
@@ -163,6 +332,15 @@ export class StorageController {
     }
 
     const data = await this.storage.readLocalFile(key);
+    const header = data.subarray(0, 12).toString('ascii');
+    if (header.startsWith('RIFF') && header.includes('WEBP')) {
+      res.type('image/webp');
+    } else if (header.startsWith('%PDF-')) {
+      res.type('application/pdf');
+    } else {
+      const ext = path.extname(key);
+      if (ext) res.type(ext);
+    }
     return res.send(data);
   }
 }

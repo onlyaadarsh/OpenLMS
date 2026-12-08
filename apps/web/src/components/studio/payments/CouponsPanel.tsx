@@ -14,6 +14,13 @@ import {
 } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { buildTenantClientHeaders } from '@/lib/client/tenant-client';
 
 export interface StudioCouponItem {
@@ -123,18 +130,24 @@ export function CouponsPanel({
             </div>
             <div className="space-y-1.5">
               <Label>Discount Type</Label>
-              <select
-                className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+              <Select
                 value={discountType}
-                onChange={(e) =>
-                  setDiscountType(e.target.value as CouponDiscountType)
+                onValueChange={(value) =>
+                  setDiscountType(value as CouponDiscountType)
                 }
               >
-                <option value={CouponDiscountType.PERCENT}>Percentage (%)</option>
-                <option value={CouponDiscountType.FIXED}>
-                  Fixed ({defaultCurrency})
-                </option>
-              </select>
+                <SelectTrigger>
+                  <SelectValue placeholder="Discount Type" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={CouponDiscountType.PERCENT}>
+                    Percentage (%)
+                  </SelectItem>
+                  <SelectItem value={CouponDiscountType.FIXED}>
+                    Fixed ({defaultCurrency})
+                  </SelectItem>
+                </SelectContent>
+              </Select>
             </div>
             <div className="space-y-1.5">
               <Label>Value</Label>

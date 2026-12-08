@@ -21,11 +21,19 @@ import {
 } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { useTenantContext } from '@/components/tenant/TenantContext';
 import {
   buildTenantClientHeaders,
   withBasePath,
 } from '@/lib/client/tenant-client';
+import { formatLessonTypeLabel } from '@/lib/lesson-format';
 
 export function AiOutlineCopilotPanel({
   onComplete,
@@ -143,15 +151,16 @@ export function AiOutlineCopilotPanel({
             </div>
             <div className="space-y-1.5">
               <Label>Difficulty Level</Label>
-              <select
-                className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-                value={level}
-                onChange={(e) => setLevel(e.target.value)}
-              >
-                <option value="beginner">Beginner</option>
-                <option value="intermediate">Intermediate</option>
-                <option value="advanced">Advanced</option>
-              </select>
+              <Select value={level} onValueChange={setLevel}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Select difficulty" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="beginner">Beginner</SelectItem>
+                  <SelectItem value="intermediate">Intermediate</SelectItem>
+                  <SelectItem value="advanced">Advanced</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
           </div>
 
@@ -241,8 +250,8 @@ export function AiOutlineCopilotPanel({
                       <span>
                         {idx + 1}.{lIdx + 1} {lesson.title}
                       </span>
-                      <Badge variant="outline" className="uppercase text-[10px]">
-                        {lesson.type} · {lesson.durationMinutes}m
+                      <Badge variant="outline" className="text-[10px]">
+                        {formatLessonTypeLabel(lesson.type)} · {lesson.durationMinutes}m
                       </Badge>
                     </li>
                   ))}

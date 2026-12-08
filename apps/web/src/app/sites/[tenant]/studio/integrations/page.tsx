@@ -28,8 +28,16 @@ import {
 } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
+import { StudioPageSkeleton } from '@/components/studio/StudioPageSkeleton';
 import { useTenantContext } from '@/components/tenant/TenantContext';
 import {
   buildTenantClientHeaders,
@@ -127,6 +135,7 @@ export default function StudioIntegrationsPage() {
     [tenant.slug],
   );
 
+  const [loading, setLoading] = useState(true);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -160,28 +169,32 @@ export default function StudioIntegrationsPage() {
   const [importingScorm, setImportingScorm] = useState(false);
 
   const loadAll = useCallback(async () => {
-    const [whRes, dlvRes, keyRes, crsRes, xapiRes] = await Promise.all([
-      fetch('/api/v1/integrations/webhooks', { credentials: 'include', headers }),
-      fetch('/api/v1/integrations/webhooks/deliveries', {
-        credentials: 'include',
-        headers,
-      }),
-      fetch('/api/v1/integrations/api-keys', { credentials: 'include', headers }),
-      fetch('/api/v1/courses/manage/list', { credentials: 'include', headers }),
-      fetch('/api/v1/integrations/xapi/statements', {
-        credentials: 'include',
-        headers,
-      }),
-    ]);
+    try {
+      const [whRes, dlvRes, keyRes, crsRes, xapiRes] = await Promise.all([
+        fetch('/api/v1/integrations/webhooks', { credentials: 'include', headers }),
+        fetch('/api/v1/integrations/webhooks/deliveries', {
+          credentials: 'include',
+          headers,
+        }),
+        fetch('/api/v1/integrations/api-keys', { credentials: 'include', headers }),
+        fetch('/api/v1/courses/manage/list', { credentials: 'include', headers }),
+        fetch('/api/v1/integrations/xapi/statements', {
+          credentials: 'include',
+          headers,
+        }),
+      ]);
 
-    if (whRes.ok) setEndpoints(await whRes.json());
-    if (dlvRes.ok) setDeliveries(await dlvRes.json());
-    if (keyRes.ok) setApiKeys(await keyRes.json());
-    if (xapiRes.ok) setXapiStatements(await xapiRes.json());
-    if (crsRes.ok) {
-      const list = (await crsRes.json()) as ManagedCourseOption[];
-      setCourses(list);
-      setSelectedCourseId((prev) => prev || list[0]?._id || '');
+      if (whRes.ok) setEndpoints(await whRes.json());
+      if (dlvRes.ok) setDeliveries(await dlvRes.json());
+      if (keyRes.ok) setApiKeys(await keyRes.json());
+      if (xapiRes.ok) setXapiStatements(await xapiRes.json());
+      if (crsRes.ok) {
+        const list = (await crsRes.json()) as ManagedCourseOption[];
+        setCourses(list);
+        setSelectedCourseId((prev) => prev || list[0]?._id || '');
+      }
+    } finally {
+      setLoading(false);
     }
   }, [headers]);
 
@@ -360,6 +373,10 @@ export default function StudioIntegrationsPage() {
       setStatusMessage(`Copied ${label} to clipboard.`);
     }
   };
+
+  if (loading) {
+    return <StudioPageSkeleton variant="tabs" />;
+  }
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -748,17 +765,21 @@ export default function StudioIntegrationsPage() {
               <CardContent className="space-y-4">
                 <div className="space-y-1.5">
                   <Label>Select Course</Label>
-                  <select
-                    className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-                    value={selectedCourseId}
-                    onChange={(e) => setSelectedCourseId(e.target.value)}
+                  <Select
+                    value={selectedCourseId || undefined}
+                    onValueChange={setSelectedCourseId}
                   >
-                    {courses.map((c) => (
-                      <option key={c._id} value={c._id}>
-                        {c.title} ({c.status})
-                      </option>
-                    ))}
-                  </select>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Choose a course..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {courses.map((c) => (
+                        <SelectItem key={c._id} value={c._id}>
+                          {c.title} ({c.status})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
                 <Button
                   onClick={handleDownloadScorm}
@@ -854,17 +875,21 @@ export default function StudioIntegrationsPage() {
             <CardContent className="space-y-4">
               <div className="space-y-1.5">
                 <Label>Select Course to Embed</Label>
-                <select
-                  className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-                  value={selectedCourseId}
-                  onChange={(e) => setSelectedCourseId(e.target.value)}
+                <Select
+                  value={selectedCourseId || undefined}
+                  onValueChange={setSelectedCourseId}
                 >
-                  {courses.map((c) => (
-                    <option key={c._id} value={c._id}>
-                      {c.title} ({c.status})
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Choose a course..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {courses.map((c) => (
+                      <SelectItem key={c._id} value={c._id}>
+                        {c.title} ({c.status})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
 
               {selectedCourse ? (

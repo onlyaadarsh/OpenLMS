@@ -48,6 +48,18 @@ export class LessonProgress {
   @Prop({ type: String })
   assignment_submission_url?: string;
 
+  @Prop({ type: String })
+  code_submission?: string;
+
+  @Prop({ type: String })
+  code_language?: string;
+
+  @Prop({ type: Number, min: 0 })
+  passed_test_count?: number;
+
+  @Prop({ type: Number, min: 0 })
+  total_test_count?: number;
+
   @Prop({ type: Date })
   completed_at?: Date;
 }

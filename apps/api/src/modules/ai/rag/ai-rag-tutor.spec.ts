@@ -40,6 +40,28 @@ describe('RAG Chunking, Vector Store Isolation & AI Study Tutor', () => {
     expect(segments[0].sourceType).toBe(KnowledgeSourceType.ARTICLE);
     expect(segments[1].sourceType).toBe(KnowledgeSourceType.TRANSCRIPT);
 
+    const richSegments = extractLessonTextSegments({
+      title: 'Absorption Pricing',
+      type: LessonType.RICH,
+      content: {
+        summary: 'Understanding full-cost allocation vs contribution margin.',
+        blocks: [
+          { kind: 'heading', title: '4.2 Pricing Methods' },
+          { kind: 'callout', tone: 'info', body: 'Click Play to inspect margin calculation.' },
+          { kind: 'video', transcript: 'Overhead allocation spreads fixed costs across units.' },
+          {
+            kind: 'coding',
+            title: 'Margin Function',
+            language: 'javascript',
+            promptMarkdown: 'Compute unit contribution margin.',
+          },
+        ],
+      },
+    });
+    expect(richSegments.some((s) => s.sourceType === KnowledgeSourceType.TRANSCRIPT)).toBe(true);
+    expect(richSegments.some((s) => s.sourceType === KnowledgeSourceType.ASSIGNMENT)).toBe(true);
+    expect(richSegments.some((s) => s.sourceType === KnowledgeSourceType.ARTICLE)).toBe(true);
+
     const longText = Array.from({ length: 45 }, (_, i) => `Sentence ${i + 1} explains tenant isolation cleanly.`).join(' ');
     const slices = chunkText(longText, 300, 60);
     expect(slices.length).toBeGreaterThan(2);

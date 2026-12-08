@@ -34,6 +34,8 @@ export enum LessonType {
   ASSIGNMENT = 'assignment',
   AUDIO = 'audio',
   LIVE = 'live',
+  RICH = 'rich',
+  CODING = 'coding',
 }
 
 export enum EnrollmentStatus {
@@ -55,20 +57,141 @@ export const LessonResourceSchema = z.object({
   urlOrKey: z.string().trim().min(1).max(500),
 });
 
+export enum CodingLanguage {
+  JAVASCRIPT = 'javascript',
+  TYPESCRIPT = 'typescript',
+  PYTHON = 'python',
+  SQL = 'sql',
+}
+
+export const CodingTestCaseSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().trim().min(1).max(120),
+  inputJson: z.string().trim().default('[]'),
+  expectedJson: z.string().trim().default('null'),
+  isHidden: z.boolean().default(false),
+});
+
+export const InlineQuizQuestionSchema = z.object({
+  id: z.string().min(1),
+  prompt: z.string().trim().min(2).max(1000),
+  options: z.array(z.string().trim().min(1).max(400)).min(2).max(6),
+  correctIndex: z.number().int().min(0).max(5),
+  explanation: z.string().trim().max(1000).optional(),
+});
+
+export const LessonContentBlockSchema = z.discriminatedUnion('kind', [
+  z.object({
+    id: z.string().min(1),
+    kind: z.literal('heading'),
+    title: z.string().trim().min(1).max(200),
+    subtitle: z.string().trim().max(400).optional(),
+  }),
+  z.object({
+    id: z.string().min(1),
+    kind: z.literal('text'),
+    title: z.string().trim().max(200).optional(),
+    markdown: z.string().max(100000).default(''),
+  }),
+  z.object({
+    id: z.string().min(1),
+    kind: z.literal('callout'),
+    tone: z.enum(['info', 'tip', 'warning']).default('info'),
+    title: z.string().trim().max(200).optional(),
+    body: z.string().trim().min(1).max(4000),
+  }),
+  z.object({
+    id: z.string().min(1),
+    kind: z.literal('image'),
+    title: z.string().trim().max(200).optional(),
+    assetKey: z.string().trim().max(500).optional(),
+    imageUrl: z.string().trim().max(1000).optional(),
+    signedUrl: z.string().trim().max(2000).optional(),
+    caption: z.string().trim().max(400).optional(),
+  }),
+  z.object({
+    id: z.string().min(1),
+    kind: z.literal('video'),
+    title: z.string().trim().max(200).optional(),
+    assetKey: z.string().trim().max(500).optional(),
+    externalUrl: z.string().trim().max(1000).optional(),
+    signedUrl: z.string().trim().max(2000).optional(),
+    transcript: z.string().max(100000).optional(),
+  }),
+  z.object({
+    id: z.string().min(1),
+    kind: z.literal('document'),
+    title: z.string().trim().max(200).optional(),
+    assetKey: z.string().trim().max(500).optional(),
+    fileUrl: z.string().trim().max(1000).optional(),
+    signedUrl: z.string().trim().max(2000).optional(),
+    fileName: z.string().trim().max(200).optional(),
+  }),
+  z.object({
+    id: z.string().min(1),
+    kind: z.literal('quiz'),
+    title: z.string().trim().max(200).default('Knowledge Check'),
+    passingScorePercent: z.number().min(0).max(100).default(70),
+    questions: z.array(InlineQuizQuestionSchema).min(1).max(25),
+  }),
+  z.object({
+    id: z.string().min(1),
+    kind: z.literal('coding'),
+    title: z.string().trim().min(1).max(200),
+    language: z.enum(CodingLanguage).default(CodingLanguage.JAVASCRIPT),
+    promptMarkdown: z.string().trim().min(1).max(20000),
+    functionName: z.string().trim().max(80).default('solve'),
+    starterCode: z.string().max(40000).default('function solve() {\n  return null;\n}'),
+    solutionHint: z.string().trim().max(2000).optional(),
+    testCases: z.array(CodingTestCaseSchema).min(1).max(30),
+  }),
+]);
+
 export const LessonContentSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal(LessonType.VIDEO),
+    subtitle: z.string().trim().max(400).optional(),
+    bannerImageKey: z.string().trim().max(500).optional(),
+    bannerImageUrl: z.string().trim().max(1000).optional(),
     assetKey: z.string().trim().max(500).optional(),
     externalUrl: z.string().trim().max(500).optional(),
     captionsUrl: z.string().trim().max(500).optional(),
     transcript: z.string().max(100000).optional(),
+    blocks: z.array(LessonContentBlockSchema).optional(),
   }),
   z.object({
     type: z.literal(LessonType.ARTICLE),
+    subtitle: z.string().trim().max(400).optional(),
+    bannerImageKey: z.string().trim().max(500).optional(),
+    bannerImageUrl: z.string().trim().max(1000).optional(),
     markdown: z.string().max(100000).default(''),
+    blocks: z.array(LessonContentBlockSchema).optional(),
+  }),
+  z.object({
+    type: z.literal(LessonType.RICH),
+    subtitle: z.string().trim().max(400).optional(),
+    summary: z.string().trim().max(4000).optional(),
+    bannerImageKey: z.string().trim().max(500).optional(),
+    bannerImageUrl: z.string().trim().max(1000).optional(),
+    transcript: z.string().max(100000).optional(),
+    blocks: z.array(LessonContentBlockSchema).default([]),
+  }),
+  z.object({
+    type: z.literal(LessonType.CODING),
+    subtitle: z.string().trim().max(400).optional(),
+    bannerImageKey: z.string().trim().max(500).optional(),
+    bannerImageUrl: z.string().trim().max(1000).optional(),
+    language: z.enum(CodingLanguage).default(CodingLanguage.JAVASCRIPT),
+    promptMarkdown: z.string().trim().min(1).max(20000),
+    functionName: z.string().trim().max(80).default('solve'),
+    starterCode: z.string().max(40000).default('function solve() {\n  return null;\n}'),
+    solutionHint: z.string().trim().max(2000).optional(),
+    testCases: z.array(CodingTestCaseSchema).min(1).max(30),
+    blocks: z.array(LessonContentBlockSchema).optional(),
   }),
   z.object({
     type: z.literal(LessonType.DOCUMENT),
+    subtitle: z.string().trim().max(400).optional(),
     assetKey: z.string().trim().min(1).max(500),
     fileName: z.string().trim().max(200).optional(),
   }),
@@ -145,12 +268,20 @@ export const CreateLessonSchema = z.object({
   resources: z.array(LessonResourceSchema).max(20).default([]),
 });
 
+export const ReorderCurriculumSchema = z.object({
+  orderedIds: z.array(z.string().trim().min(1)).min(1),
+});
+
+export type CodingTestCase = z.infer<typeof CodingTestCaseSchema>;
+export type InlineQuizQuestion = z.infer<typeof InlineQuizQuestionSchema>;
+export type LessonContentBlock = z.infer<typeof LessonContentBlockSchema>;
 export type LessonResource = z.infer<typeof LessonResourceSchema>;
 export type LessonContent = z.infer<typeof LessonContentSchema>;
 export type CreateCourseInput = z.infer<typeof CreateCourseSchema>;
 export type UpdateCourseInput = z.infer<typeof UpdateCourseSchema>;
 export type CreateModuleInput = z.infer<typeof CreateModuleSchema>;
 export type CreateLessonInput = z.infer<typeof CreateLessonSchema>;
+export type ReorderCurriculumInput = z.infer<typeof ReorderCurriculumSchema>;
 
 export interface CourseSummary {
   _id?: string;

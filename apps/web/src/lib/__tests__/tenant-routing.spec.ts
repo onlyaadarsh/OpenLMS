@@ -4,7 +4,7 @@ import {
   normalizeHostname,
   resolveTenantRouting,
 } from '../tenant-routing';
-import { withBasePath } from '../client/tenant-client';
+import { extractApiErrorMessage, withBasePath } from '../client/tenant-client';
 
 describe('Multi-tenant Edge routing helpers', () => {
   it('normalizes hosts and detects platform root domains', () => {
@@ -61,5 +61,22 @@ describe('Multi-tenant Edge routing helpers', () => {
       '/site/leadership-lab/courses',
     );
     expect(withBasePath('', '/courses')).toBe('/courses');
+  });
+
+  it('safely extracts readable strings from nested API error payloads', () => {
+    expect(
+      extractApiErrorMessage({
+        statusCode: 403,
+        message: {
+          message: 'Purchase this course to unlock this lesson',
+          error: 'Forbidden',
+          statusCode: 403,
+        },
+      }),
+    ).toBe('Purchase this course to unlock this lesson');
+
+    expect(
+      extractApiErrorMessage({ message: ['Field A invalid', 'Field B required'] }),
+    ).toBe('Field A invalid, Field B required');
   });
 });

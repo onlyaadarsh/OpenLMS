@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { Types } from 'mongoose';
 import * as nodemailer from 'nodemailer';
 import { EmailTemplateType, PreviewEmailInput } from '@openlms/types';
+import { createDefaultThemeConfig } from '@openlms/theme';
 import { ThemeService } from 'src/modules/theme/theme.service';
 import { NotificationRepository } from './repository/notification.repository';
 import { EmailDeliveryStatus } from './schemas/email-log.schema';
@@ -48,6 +49,13 @@ export class NotificationService {
     );
   }
 
+  private sanitizePreviewHtml(type: EmailTemplateType, html: string): string {
+    if (type !== EmailTemplateType.PASSWORD_RESET) {
+      return html;
+    }
+    return html.replace(/([?&]token=)[^"'\s&<]+/gi, '$1[REDACTED]');
+  }
+
   async renderPreview(
     tenantId: string,
     input: PreviewEmailInput,
@@ -69,7 +77,11 @@ export class NotificationService {
   async sendBrandedEmail(
     tenantId: string,
     toEmail: string,
-    input: PreviewEmailInput & { courseSlug?: string; siteOrigin?: string },
+    input: PreviewEmailInput & {
+      courseSlug?: string;
+      siteOrigin?: string;
+      resetUrl?: string;
+    },
   ) {
     const compiled = await this.themeService.getPublishedTheme(tenantId);
     const rendered = buildBrandedTransactionalEmail({
@@ -81,6 +93,7 @@ export class NotificationService {
       courseSlug: input.courseSlug,
       amountLabel: input.amountLabel,
       credentialId: input.credentialId,
+      resetUrl: input.resetUrl,
       siteOrigin: input.siteOrigin || this.defaultSiteOrigin(),
     });
 
@@ -88,6 +101,7 @@ export class NotificationService {
       this.configService?.get<string>('SMTP_FROM') ??
       process.env.SMTP_FROM ??
       'noreply@openlms.local';
+    const previewHtml = this.sanitizePreviewHtml(input.type, rendered.html);
 
     if (!this.transporter) {
       this.logger.log(
@@ -99,7 +113,7 @@ export class NotificationService {
         template_type: input.type,
         subject: rendered.subject,
         status: EmailDeliveryStatus.SIMULATED,
-        preview_html: rendered.html,
+        preview_html: previewHtml,
         metadata: { credentialId: input.credentialId },
       });
     }
@@ -121,7 +135,7 @@ export class NotificationService {
         subject: rendered.subject,
         status: EmailDeliveryStatus.SENT,
         message_id: info.messageId,
-        preview_html: rendered.html,
+        preview_html: previewHtml,
         metadata: { credentialId: input.credentialId },
       });
     } catch (err) {
@@ -135,7 +149,7 @@ export class NotificationService {
         subject: rendered.subject,
         status: EmailDeliveryStatus.FAILED,
         error_message: message,
-        preview_html: rendered.html,
+        preview_html: previewHtml,
       });
     }
   }
@@ -192,6 +206,64 @@ export class NotificationService {
       credentialId,
       siteOrigin,
     });
+  }
+
+  async sendPasswordResetEmail(
+    tenantId: string | undefined,
+    email: string,
+    recipientName: string,
+    resetUrl: string,
+    siteOrigin?: string,
+  ) {
+    if (tenantId) {
+      return this.sendBrandedEmail(tenantId, email, {
+        type: EmailTemplateType.PASSWORD_RESET,
+        recipientName,
+        courseTitle: '',
+        amountLabel: '',
+        credentialId: '',
+        resetUrl,
+        siteOrigin,
+      });
+    }
+
+    const theme = createDefaultThemeConfig('OpenLMS');
+    const rendered = buildBrandedTransactionalEmail({
+      type: EmailTemplateType.PASSWORD_RESET,
+      theme,
+      copy: {},
+      recipientName,
+      resetUrl,
+      siteOrigin: siteOrigin || this.defaultSiteOrigin(),
+    });
+
+    if (!this.transporter) {
+      this.logger.log(
+        `SMTP_HOST not set — simulated password reset email for ${email}`,
+      );
+      return { status: EmailDeliveryStatus.SIMULATED };
+    }
+
+    const fromAddress =
+      this.configService?.get<string>('SMTP_FROM') ??
+      process.env.SMTP_FROM ??
+      'noreply@openlms.local';
+
+    try {
+      await this.transporter.sendMail({
+        from: `${theme.branding.brandName} <${fromAddress}>`,
+        to: email,
+        subject: rendered.subject,
+        text: rendered.text,
+        html: rendered.html,
+      });
+      return { status: EmailDeliveryStatus.SENT };
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'SMTP delivery failed';
+      this.logger.warn(`Failed sending password reset email to ${email}: ${message}`);
+      return { status: EmailDeliveryStatus.FAILED, error_message: message };
+    }
   }
 
   async listLogs(tenantId: string) {

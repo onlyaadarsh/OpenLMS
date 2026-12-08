@@ -69,6 +69,30 @@ describe('@openlms/types contracts', () => {
       },
     });
     expect(articleLesson.content.type).toBe(LessonType.ARTICLE);
+
+    const richPricingLesson = CreateLessonSchema.parse({
+      title: '4.2.11 Absorption Pricing: Pros and Cons',
+      content: {
+        type: LessonType.RICH,
+        subtitle: '4.2 Setting the Price',
+        summary: 'Compare absorption costing vs marginal pricing models.',
+        blocks: [
+          { id: 'b1', kind: 'callout', tone: 'info', body: 'Watch the video below.' },
+          { id: 'b2', kind: 'text', markdown: 'Marginal costing focuses on variable costs.' },
+          {
+            id: 'b3',
+            kind: 'coding',
+            title: 'Contribution Margin Calculator',
+            language: 'javascript',
+            promptMarkdown: 'Calculate unit contribution margin.',
+            functionName: 'solve',
+            starterCode: 'function solve(price, variableCost) { return price - variableCost; }',
+            testCases: [{ id: 'tc1', name: 'Sample', inputJson: '[100, 40]', expectedJson: '60', isHidden: false }],
+          },
+        ],
+      },
+    });
+    expect(richPricingLesson.content.type).toBe(LessonType.RICH);
   });
 
   it('validates multi-gateway payment config including standard ePay protocol', () => {

@@ -495,4 +495,41 @@ export class CourseService {
     }
     return { deleted: true };
   }
+
+  async reorderModules(
+    tenantId: string,
+    courseId: string,
+    orderedIds: string[],
+  ) {
+    const course = await this.courseRepository.findByIdLean(tenantId, courseId);
+    if (!course) {
+      throw new NotFoundException('Course not found');
+    }
+    await this.courseRepository.reorderModules(tenantId, courseId, orderedIds);
+    await this.invalidateTenantCourseCaches(tenantId, course.slug);
+    return { reordered: true };
+  }
+
+  async reorderLessons(
+    tenantId: string,
+    courseId: string,
+    moduleId: string,
+    orderedIds: string[],
+  ) {
+    const [course, mod] = await Promise.all([
+      this.courseRepository.findByIdLean(tenantId, courseId),
+      this.courseRepository.findModuleById(tenantId, courseId, moduleId),
+    ]);
+    if (!course || !mod) {
+      throw new NotFoundException('Course or module not found');
+    }
+    await this.courseRepository.reorderLessons(
+      tenantId,
+      courseId,
+      moduleId,
+      orderedIds,
+    );
+    await this.invalidateTenantCourseCaches(tenantId, course.slug);
+    return { reordered: true };
+  }
 }

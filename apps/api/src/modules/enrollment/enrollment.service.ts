@@ -6,6 +6,7 @@ import {
   Injectable,
   NotFoundException,
   Optional,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { Types } from 'mongoose';
 import {
@@ -30,6 +31,10 @@ export interface UpdateLessonProgressInput {
   watchPositionSeconds?: number;
   quizScore?: number;
   assignmentSubmissionUrl?: string;
+  codeSubmission?: string;
+  codeLanguage?: string;
+  passedTestCount?: number;
+  totalTestCount?: number;
 }
 
 export interface ProtectedLessonAccessResult {
@@ -170,15 +175,20 @@ export class EnrollmentService {
 
   async getProtectedLessonAccess(
     tenantId: string,
-    actor: AuthenticatedActor,
+    actor: AuthenticatedActor | null | undefined,
     courseId: string,
     lessonId: string,
+    studioPreview = false,
   ): Promise<ProtectedLessonAccessResult> {
-    const lesson = await this.courseRepository.findLessonById(
-      tenantId,
-      courseId,
-      lessonId,
-    );
+    const coursePromise =
+      typeof this.courseRepository.findByIdLean === 'function'
+        ? this.courseRepository.findByIdLean(tenantId, courseId)
+        : Promise.resolve(null);
+
+    const [course, lesson] = await Promise.all([
+      coursePromise,
+      this.courseRepository.findLessonById(tenantId, courseId, lessonId),
+    ]);
 
     if (!lesson) {
       throw new NotFoundException('Lesson not found');
@@ -190,18 +200,43 @@ export class EnrollmentService {
       String(lesson.module_id),
     );
 
-    const isInstructorOrAdmin =
-      actor.isSuperAdmin ||
-      actor.permissions.includes(Permission.COURSE_UPDATE) ||
-      actor.permissions.includes(Permission.COURSE_CREATE);
+    const isInstructorOrAdmin = Boolean(
+      actor &&
+        (actor.isSuperAdmin ||
+          actor.permissions.includes(Permission.COURSE_UPDATE) ||
+          actor.permissions.includes(Permission.COURSE_CREATE)),
+    );
 
-    let hasAccess =
-      isInstructorOrAdmin ||
-      Boolean(lesson.is_preview) ||
-      Boolean(mod?.is_free_preview);
+    if (
+      course &&
+      !isInstructorOrAdmin &&
+      course.status !== CoursePublishStatus.PUBLISHED
+    ) {
+      throw new ForbiddenException('This course is not published yet');
+    }
+
+    const isAuthorPreview =
+      isInstructorOrAdmin &&
+      (studioPreview ||
+        Boolean(course && course.status !== CoursePublishStatus.PUBLISHED));
+
+    const isPreview =
+      Boolean(lesson.is_preview) || Boolean(mod?.is_free_preview);
+
+    let hasAccess = actor
+      ? isAuthorPreview || isPreview
+      : Boolean(course && course.status === CoursePublishStatus.PUBLISHED && isPreview);
 
     let enrollment: EnrollmentDocument | null = null;
     if (!hasAccess) {
+      if (!actor) {
+        throw new UnauthorizedException(
+          course?.access_type === CourseAccessType.PAID
+            ? 'Sign in and purchase this course to unlock this lesson'
+            : 'Sign in and enroll in this course to access this lesson',
+        );
+      }
+
       enrollment = await this.enrollmentRepository.findActiveEnrollment(
         tenantId,
         courseId,
@@ -212,7 +247,9 @@ export class EnrollmentService {
 
     if (!hasAccess) {
       throw new ForbiddenException(
-        'Enroll in this course to access this lesson',
+        course?.access_type === CourseAccessType.PAID
+          ? 'Purchase this course to unlock this lesson'
+          : 'Enroll in this course to access this lesson',
       );
     }
 
@@ -222,6 +259,26 @@ export class EnrollmentService {
         key: content.assetKey,
         expiresInSeconds: 900,
       });
+    }
+    if (content.bannerImageKey) {
+      content.bannerSignedUrl = await this.storage.getSignedDownloadUrl({
+        key: content.bannerImageKey,
+        expiresInSeconds: 900,
+      });
+    }
+    if (Array.isArray(content.blocks) && content.blocks.length > 0) {
+      content.blocks = await Promise.all(
+        content.blocks.map(async (block: Record<string, any>) => {
+          if (block && typeof block.assetKey === 'string' && block.assetKey) {
+            const signedUrl = await this.storage.getSignedDownloadUrl({
+              key: block.assetKey,
+              expiresInSeconds: 900,
+            });
+            return { ...block, signedUrl };
+          }
+          return block;
+        }),
+      );
     }
 
     const signedResources = await Promise.all(
@@ -294,6 +351,10 @@ export class EnrollmentService {
       watchPositionSeconds: input.watchPositionSeconds,
       quizScore: input.quizScore,
       assignmentSubmissionUrl: input.assignmentSubmissionUrl,
+      codeSubmission: input.codeSubmission,
+      codeLanguage: input.codeLanguage,
+      passedTestCount: input.passedTestCount,
+      totalTestCount: input.totalTestCount,
     });
 
     const mandatoryLessonsCount =

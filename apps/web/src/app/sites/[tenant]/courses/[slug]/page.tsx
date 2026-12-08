@@ -1,8 +1,18 @@
 import React from 'react';
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
-import { BookOpen, FileText, Lock, PlayCircle, Sparkles } from 'lucide-react';
+import {
+  BookOpen,
+  Code2,
+  FileText,
+  Layers,
+  Lock,
+  PlayCircle,
+  Sparkles,
+} from 'lucide-react';
+import { formatLessonTypeLabel } from '@/lib/lesson-format';
 import {
   fetchPublicCourseDetail,
   fetchPublicThemeBundle,
@@ -161,29 +171,56 @@ export default async function CourseDetailPage({
                         No lessons added yet.
                       </p>
                     ) : (
-                      mod.lessons.map((lesson) => (
-                        <div
-                          key={lesson._id}
-                          className="flex items-center justify-between rounded-md border border-border/60 px-3 py-2 text-sm"
-                        >
-                          <div className="flex items-center gap-2.5">
-                            {lesson.type === 'video' ? (
-                              <PlayCircle className="h-4 w-4 text-primary" />
-                            ) : (
-                              <FileText className="h-4 w-4 text-muted-foreground" />
-                            )}
-                            <span>{lesson.title}</span>
+                      mod.lessons.map((lesson) => {
+                        const isFreeAccess =
+                          Boolean(lesson.is_preview) ||
+                          Boolean(mod.is_free_preview) ||
+                          course.access_type === 'free';
+                        const lessonHref = `${basePath}/learn/${course.slug}?lesson=${encodeURIComponent(lesson._id)}`;
+                        const rowContent = (
+                          <>
+                            <div className="flex items-center gap-2.5">
+                              {lesson.type === 'video' ? (
+                                <PlayCircle className="h-4 w-4 text-primary" />
+                              ) : lesson.type === 'coding' ? (
+                                <Code2 className="h-4 w-4 text-emerald-600" />
+                              ) : lesson.type === 'rich' ? (
+                                <Layers className="h-4 w-4 text-primary" />
+                              ) : (
+                                <FileText className="h-4 w-4 text-muted-foreground" />
+                              )}
+                              <span>{lesson.title}</span>
+                            </div>
+                            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                              <span>{formatLessonTypeLabel(lesson.type)}</span>
+                              {lesson.is_preview || mod.is_free_preview ? (
+                                <Badge variant="outline">Free Preview</Badge>
+                              ) : course.access_type === 'free' ? (
+                                <Badge variant="outline">Open</Badge>
+                              ) : (
+                                <Lock className="h-3.5 w-3.5" />
+                              )}
+                            </div>
+                          </>
+                        );
+
+                        return isFreeAccess ? (
+                          <Link
+                            key={lesson._id}
+                            href={lessonHref}
+                            className="flex items-center justify-between rounded-md border border-border/60 px-3 py-2 text-sm transition-colors hover:border-primary/40 hover:bg-muted/30"
+                          >
+                            {rowContent}
+                          </Link>
+                        ) : (
+                          <div
+                            key={lesson._id}
+                            className="flex items-center justify-between rounded-md border border-border/60 px-3 py-2 text-sm text-muted-foreground"
+                          >
+                            {rowContent}
                           </div>
-                          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                            <span className="uppercase">{lesson.type}</span>
-                            {lesson.is_preview || mod.is_free_preview ? (
-                              <Badge variant="outline">Preview</Badge>
-                            ) : (
-                              <Lock className="h-3.5 w-3.5" />
-                            )}
-                          </div>
-                        </div>
-                      ))
+                        );
+                      })
                     )}
                   </CardContent>
                 </Card>
@@ -220,6 +257,16 @@ export default async function CourseDetailPage({
                 accessType={course.access_type}
                 price={course.price}
                 currency={course.currency}
+                firstPreviewLessonId={
+                  modules
+                    .flatMap((m) =>
+                      m.lessons
+                        .filter(
+                          (l) => Boolean(l.is_preview) || Boolean(m.is_free_preview),
+                        )
+                        .map((l) => l._id),
+                    )[0] || null
+                }
               />
             </CardContent>
           </Card>

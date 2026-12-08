@@ -16,6 +16,13 @@ import {
 } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { useTenantContext, useTenantCopy } from '@/components/tenant/TenantContext';
 import {
@@ -51,6 +58,15 @@ export default function StudioCreateCoursePage() {
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    const numericPrice = Number(price);
+    if (
+      accessType === CourseAccessType.PAID &&
+      (!Number.isFinite(numericPrice) || numericPrice <= 0)
+    ) {
+      setError('Paid courses must have a price greater than 0.');
+      return;
+    }
+
     setSaving(true);
     try {
       const res = await fetch('/api/v1/courses', {
@@ -66,7 +82,8 @@ export default function StudioCreateCoursePage() {
           category,
           description,
           accessType,
-          price: accessType === CourseAccessType.PAID ? Number(price) || 0 : 0,
+          price: accessType === CourseAccessType.PAID ? numericPrice : 0,
+          currency: tenant.settings.defaultCurrency || 'USD',
         }),
       });
 
@@ -151,20 +168,25 @@ export default function StudioCreateCoursePage() {
 
               <div className="space-y-1.5">
                 <Label htmlFor="accessType">Access &amp; Pricing</Label>
-                <select
-                  id="accessType"
+                <Select
                   value={accessType}
-                  onChange={(e) =>
-                    setAccessType(e.target.value as CourseAccessType)
+                  onValueChange={(value) =>
+                    setAccessType(value as CourseAccessType)
                   }
-                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
                 >
-                  <option value={CourseAccessType.FREE}>Free / Open</option>
-                  <option value={CourseAccessType.PAID}>Paid</option>
-                  <option value={CourseAccessType.INVITE_ONLY}>
-                    Invite Only
-                  </option>
-                </select>
+                  <SelectTrigger id="accessType">
+                    <SelectValue placeholder="Choose access type" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={CourseAccessType.FREE}>
+                      Free / Open
+                    </SelectItem>
+                    <SelectItem value={CourseAccessType.PAID}>Paid</SelectItem>
+                    <SelectItem value={CourseAccessType.INVITE_ONLY}>
+                      Invite Only
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
             </div>
 

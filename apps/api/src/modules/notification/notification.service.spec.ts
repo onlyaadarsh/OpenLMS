@@ -73,4 +73,44 @@ describe('NotificationService & Branded Email Builder', () => {
       }
     }
   });
+
+  it('sends branded password reset emails while redacting reset tokens from persisted email logs', async () => {
+    const oldHost = process.env.SMTP_HOST;
+    delete process.env.SMTP_HOST;
+
+    try {
+      const repoMock: any = {
+        createLog: jest.fn(async (payload: any) => ({
+          _id: new Types.ObjectId(),
+          ...payload,
+        })),
+      };
+
+      const themeServiceMock: any = {
+        getPublishedTheme: jest.fn(async () => ({
+          theme: createDefaultThemeConfig('Academy'),
+          copy: {},
+        })),
+      };
+
+      const service = new NotificationService(repoMock, themeServiceMock);
+      const secretToken = 'secret-reset-token-1234567890abcdef';
+      const log: any = await service.sendPasswordResetEmail(
+        tenantId,
+        'ada@example.com',
+        'Ada Lovelace',
+        `https://academy.openlms.local/reset-password?token=${secretToken}`,
+        'https://academy.openlms.local',
+      );
+
+      expect(log.status).toBe(EmailDeliveryStatus.SIMULATED);
+      expect(log.template_type).toBe(EmailTemplateType.PASSWORD_RESET);
+      expect(log.preview_html).toContain('?token=[REDACTED]');
+      expect(log.preview_html).not.toContain(secretToken);
+    } finally {
+      if (oldHost !== undefined) {
+        process.env.SMTP_HOST = oldHost;
+      }
+    }
+  });
 });

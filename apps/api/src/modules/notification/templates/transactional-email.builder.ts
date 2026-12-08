@@ -41,6 +41,7 @@ export interface BuildBrandedEmailInput {
   courseSlug?: string;
   amountLabel?: string;
   credentialId?: string;
+  resetUrl?: string;
 }
 
 export function buildBrandedTransactionalEmail(
@@ -119,6 +120,22 @@ export function buildBrandedTransactionalEmail(
       ctaHref = `${safeOrigin}/verify/${encodeURIComponent(input.credentialId || '')}`;
       break;
     }
+    case EmailTemplateType.PASSWORD_RESET: {
+      const targetUrl =
+        input.resetUrl && /^https?:\/\//i.test(input.resetUrl)
+          ? input.resetUrl
+          : `${safeOrigin}/reset-password`;
+      subject = `Reset your ${brandName} password`;
+      heading = 'Password Reset Request';
+      bodyParagraphs = [
+        `Hi ${safeName},`,
+        `We received a request to reset the password for your <strong>${safeBrand}</strong> account.`,
+        `Click the button below to choose a new password. This link expires in 30 minutes and can only be used once. If you did not request a password reset, you can safely ignore this email.`,
+      ];
+      ctaLabel = 'Reset Password';
+      ctaHref = targetUrl;
+      break;
+    }
     case EmailTemplateType.WELCOME:
     default: {
       subject = `Welcome to ${brandName}`;
@@ -134,8 +151,14 @@ export function buildBrandedTransactionalEmail(
     }
   }
 
-  const logoHtml = input.theme.branding.logoLightUrl
-    ? `<img src="${escapeHtml(input.theme.branding.logoLightUrl)}" alt="${safeBrand}" style="max-height:36px;margin-bottom:8px;border-radius:6px;" />`
+  const rawLogoUrl = input.theme.branding.logoLightUrl;
+  const resolvedLogoUrl = rawLogoUrl
+    ? rawLogoUrl.startsWith('/')
+      ? `${safeOrigin}${rawLogoUrl}`
+      : rawLogoUrl
+    : '';
+  const logoHtml = resolvedLogoUrl
+    ? `<img src="${escapeHtml(resolvedLogoUrl)}" alt="${safeBrand}" style="max-height:36px;margin-bottom:8px;border-radius:6px;" />`
     : '';
 
   const html = `<!DOCTYPE html>
