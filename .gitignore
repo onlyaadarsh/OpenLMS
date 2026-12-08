@@ -1,15 +1,18 @@
-# compiled output
-dist
-.next
-out
-.turbo
+# Compiled outputs & build caches
+dist/
+build/
+out/
+.next*
+.turbo/
+*.tsbuildinfo
 
-# dependencies
-node_modules
+# Dependencies & package manager store
+node_modules/
+.pnpm-store/
 
 # Logs
-logs
-log
+logs/
+log/
 *.log
 npm-debug.log*
 pnpm-debug.log*
@@ -17,28 +20,39 @@ yarn-debug.log*
 yarn-error.log*
 lerna-debug.log*
 
-# Environment
+# Environment & secrets (allow sample templates only)
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+!**/.env.example
 
-# OS
+# Runtime storage, uploads & temporary artifacts
+uploads/
+apps/api/uploads/
+tmp/
+
+# Test & coverage outputs
+coverage/
+.nyc_output/
+playwright-report/
+test-results/
+
+# OS files
 .DS_Store
-
-# Tests
-coverage
-.nyc_output
+Thumbs.db
 
 # IDEs and editors
-.idea
+.idea/
 .project
 .classpath
 .c9/
 *.launch
 .settings/
 *.sublime-workspace
+*.swp
+*.swo
 
-# IDE - VSCode
+# VSCode (keep shared workspace configs)
 .vscode/*
 !.vscode/settings.json
 !.vscode/tasks.json
