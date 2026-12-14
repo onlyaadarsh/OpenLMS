@@ -7,9 +7,11 @@ import {
   CreateCourseSchema,
   CreateLessonSchema,
   CreateTenantSchema,
+  CompleteVideoUploadSchema,
   EmailTemplateType,
   EpaySignatureAlgorithm,
   GenerateCourseOutlineInputSchema,
+  InitiateVideoUploadSchema,
   IssueCertificateInputSchema,
   LessonType,
   PaymentGatewayConfigSchema,
@@ -22,6 +24,7 @@ import {
   ThemeConfigSchema,
   UpdateAiConfigInputSchema,
   UpdatePaymentGatewayConfigSchema,
+  VideoProcessingStatus,
 } from '../index';
 
 describe('@openlms/types contracts', () => {
@@ -199,5 +202,33 @@ describe('@openlms/types contracts', () => {
         'red; background: url(evil)',
       ),
     ).toThrow();
+  });
+
+  it('validates video upload contracts and HLS lesson references', () => {
+    const uploadInit = InitiateVideoUploadSchema.parse({
+      title: 'Pricing Strategies Intro',
+      fileName: 'pricing-intro.mp4',
+      contentType: 'video/mp4',
+      sizeBytes: 1024 * 1024 * 250,
+    });
+    expect(uploadInit.title).toBe('Pricing Strategies Intro');
+
+    const uploadComplete = CompleteVideoUploadSchema.parse({
+      parts: [
+        { partNumber: 1, etag: '"etag-1"' },
+        { partNumber: 2, etag: '"etag-2"' },
+      ],
+    });
+    expect(uploadComplete.parts).toHaveLength(2);
+
+    const hlsLesson = CreateLessonSchema.parse({
+      title: 'Watch Pricing Lecture',
+      content: {
+        type: LessonType.VIDEO,
+        videoAssetId: '65f1a2b3c4d5e6f7a8b9c0d1',
+        playbackStatus: VideoProcessingStatus.READY,
+      },
+    });
+    expect(hlsLesson.content.type).toBe(LessonType.VIDEO);
   });
 });

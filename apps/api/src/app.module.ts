@@ -26,6 +26,7 @@ import { NotificationModule } from './modules/notification/notification.module';
 import { CertificateModule } from './modules/certificate/certificate.module';
 import { AiModule } from './modules/ai/ai.module';
 import { IntegrationModule } from './modules/integration/integration.module';
+import { VideoModule } from './modules/video/video.module';
 
 @Module({
   imports: [
@@ -59,6 +60,7 @@ import { IntegrationModule } from './modules/integration/integration.module';
     CertificateModule,
     AiModule,
     IntegrationModule,
+    VideoModule,
     ProjectModule,
     PaymentModule,
     CreatorModule,

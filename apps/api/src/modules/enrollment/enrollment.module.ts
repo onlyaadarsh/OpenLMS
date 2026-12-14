@@ -4,6 +4,7 @@ import { CertificateModule } from 'src/modules/certificate/certificate.module';
 import { CourseModule } from 'src/modules/course/course.module';
 import { IntegrationModule } from 'src/modules/integration/integration.module';
 import { StorageModule } from 'src/modules/storage/storage.module';
+import { VideoModule } from 'src/modules/video/video.module';
 import { EnrollmentController } from './enrollment.controller';
 import { EnrollmentService } from './enrollment.service';
 import { EnrollmentRepository } from './repository/enrollment.repository';
@@ -23,6 +24,7 @@ import {
     StorageModule,
     forwardRef(() => CertificateModule),
     forwardRef(() => IntegrationModule),
+    forwardRef(() => VideoModule),
   ],
   controllers: [EnrollmentController],
   providers: [EnrollmentRepository, EnrollmentService],

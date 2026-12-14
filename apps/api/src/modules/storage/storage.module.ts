@@ -1,10 +1,10 @@
 import {
   BadRequestException,
-  ForbiddenException,
-  Inject,
-  Injectable,
+  Body,
   Controller,
+  ForbiddenException,
   Get,
+  Inject,
   Module,
   Post,
   Put,
@@ -14,11 +14,11 @@ import {
   UploadedFile,
   UseGuards,
   UseInterceptors,
-  Body,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags } from '@nestjs/swagger';
+import fs from 'fs-extra';
 import * as path from 'path';
 import { AuthenticatedActor, Permission } from '@openlms/types';
 import { Request, Response } from 'express';
@@ -315,11 +315,53 @@ export class StorageController {
     });
   }
 
+  @Put('local/multipart')
+  async handleLocalMultipartPut(
+    @Query('key') key: string,
+    @Query('uploadId') uploadId: string,
+    @Query('partNumber') partNumberStr: string,
+    @Query('expires') expiresStr: string,
+    @Query('sig') sig: string,
+    @Req() req: Request,
+  ) {
+    if (!(this.storage instanceof LocalStorageService)) {
+      throw new BadRequestException('Local multipart endpoint is disabled');
+    }
+
+    const partNumber = Number(partNumberStr);
+    const expires = Number(expiresStr);
+    if (
+      !this.storage.verifyMultipartPart(
+        key,
+        uploadId,
+        partNumber,
+        expires,
+        sig,
+      )
+    ) {
+      throw new ForbiddenException(
+        'Invalid or expired signed multipart upload URL',
+      );
+    }
+
+    const result = await this.storage.writeLocalMultipartPartStream(
+      uploadId,
+      partNumber,
+      req,
+    );
+    return {
+      partNumber,
+      etag: result.etag,
+      sizeBytes: result.sizeBytes,
+    };
+  }
+
   @Get('local/file')
   async serveLocalSignedFile(
     @Query('key') key: string,
     @Query('expires') expiresStr: string,
     @Query('sig') sig: string,
+    @Req() req: Request,
     @Res() res: Response,
   ) {
     if (!(this.storage instanceof LocalStorageService)) {
@@ -331,17 +373,67 @@ export class StorageController {
       throw new ForbiddenException('Invalid or expired signed asset URL');
     }
 
-    const data = await this.storage.readLocalFile(key);
-    const header = data.subarray(0, 12).toString('ascii');
-    if (header.startsWith('RIFF') && header.includes('WEBP')) {
-      res.type('image/webp');
-    } else if (header.startsWith('%PDF-')) {
-      res.type('application/pdf');
-    } else {
-      const ext = path.extname(key);
-      if (ext) res.type(ext);
+    const filePath = this.storage.resolveLocalFilePath(key);
+    const { sizeBytes } = await this.storage.statObject(key);
+    const ext = path.extname(key).toLowerCase();
+
+    const MIME_BY_EXT: Record<string, string> = {
+      '.m3u8': 'application/vnd.apple.mpegurl',
+      '.m4s': 'video/iso.segment',
+      '.mp4': 'video/mp4',
+      '.ts': 'video/mp2t',
+      '.vtt': 'text/vtt; charset=utf-8',
+      '.webm': 'video/webm',
+      '.mov': 'video/quicktime',
+      '.webp': 'image/webp',
+      '.png': 'image/png',
+      '.jpg': 'image/jpeg',
+      '.jpeg': 'image/jpeg',
+      '.pdf': 'application/pdf',
+    };
+    if (MIME_BY_EXT[ext]) {
+      res.type(MIME_BY_EXT[ext]);
+    } else if (ext) {
+      res.type(ext);
     }
-    return res.send(data);
+
+    res.setHeader('Accept-Ranges', 'bytes');
+    if (ext === '.m4s' || ext === '.ts' || ext === '.webp') {
+      res.setHeader('Cache-Control', 'private, max-age=86400');
+    }
+
+    const rangeHeader = req.headers.range;
+    if (rangeHeader && sizeBytes > 0) {
+      const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
+      if (!match) {
+        res.setHeader('Content-Range', `bytes */${sizeBytes}`);
+        return res.status(416).end();
+      }
+      const start = match[1] ? Number(match[1]) : 0;
+      const end = match[2]
+        ? Math.min(Number(match[2]), sizeBytes - 1)
+        : sizeBytes - 1;
+
+      if (
+        Number.isNaN(start) ||
+        Number.isNaN(end) ||
+        start < 0 ||
+        start > end ||
+        start >= sizeBytes
+      ) {
+        res.setHeader('Content-Range', `bytes */${sizeBytes}`);
+        return res.status(416).end();
+      }
+
+      res.status(206);
+      res.setHeader('Content-Range', `bytes ${start}-${end}/${sizeBytes}`);
+      res.setHeader('Content-Length', String(end - start + 1));
+      fs.createReadStream(filePath, { start, end }).pipe(res);
+      return;
+    }
+
+    res.setHeader('Content-Length', String(sizeBytes));
+    fs.createReadStream(filePath).pipe(res);
   }
 }
 

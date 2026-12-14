@@ -1,0 +1,71 @@
+import mongoose from 'mongoose';
+import { Worker } from 'bullmq';
+import { loadWorkerConfig } from './config';
+import { createVideoTranscodeProcessor } from './processor/video-transcode.processor';
+import { WorkerStorage } from './storage/worker-storage';
+
+function parseRedisConnection(redisUrl: string) {
+  const parsed = new URL(redisUrl);
+  const dbPath = parsed.pathname.replace(/^\/+/, '');
+  const db = dbPath ? Number(dbPath) : undefined;
+  return {
+    host: parsed.hostname || '127.0.0.1',
+    port: parsed.port ? Number(parsed.port) : 6379,
+    username: parsed.username ? decodeURIComponent(parsed.username) : undefined,
+    password: parsed.password ? decodeURIComponent(parsed.password) : undefined,
+    db: Number.isFinite(db) ? db : undefined,
+    ...(parsed.protocol === 'rediss:' ? { tls: {} } : {}),
+    maxRetriesPerRequest: null as null,
+    enableReadyCheck: false,
+  };
+}
+
+async function bootstrap() {
+  const config = loadWorkerConfig();
+
+  console.log(
+    `[worker] Connecting to MongoDB and Redis queue "${config.queueName}" (concurrency=${config.concurrency}, storage=${config.storageProvider})`,
+  );
+
+  await mongoose.connect(config.mongodbUri);
+  const storage = new WorkerStorage(config);
+  const { processor, tracker } = createVideoTranscodeProcessor(config, storage);
+
+  const worker = new Worker(config.queueName, processor, {
+    connection: parseRedisConnection(config.redisUrl),
+    concurrency: config.concurrency,
+    lockDuration: 300_000,
+    stalledInterval: 60_000,
+  });
+
+  worker.on('completed', (job, result) => {
+    console.log(`[worker] Completed job ${job.id}`, result);
+  });
+
+  worker.on('failed', (job, err) => {
+    console.error(`[worker] Failed job ${job?.id}: ${err.message}`);
+  });
+
+  worker.on('error', (err) => {
+    console.error(`[worker] BullMQ error: ${err.message}`);
+  });
+
+  let shuttingDown = false;
+  const shutdown = async (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`[worker] Received ${signal}, shutting down cleanly...`);
+    tracker.cancelAll();
+    await worker.close().catch(() => {});
+    await mongoose.disconnect().catch(() => {});
+    process.exit(0);
+  };
+
+  process.on('SIGINT', () => void shutdown('SIGINT'));
+  process.on('SIGTERM', () => void shutdown('SIGTERM'));
+}
+
+bootstrap().catch((err) => {
+  console.error('[worker] Fatal startup error:', err);
+  process.exit(1);
+});

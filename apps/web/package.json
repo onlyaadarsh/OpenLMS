@@ -4,9 +4,11 @@
   "private": true,
   "license": "MIT",
   "scripts": {
-    "dev": "next dev --port 3000",
-    "build": "next build",
-    "start": "next start --port 3000",
+    "predev": "node scripts/sync-player-skin.mjs",
+    "dev": "next dev --port 3000 --turbopack",
+    "prebuild": "node scripts/sync-player-skin.mjs",
+    "build": "next build --turbopack",
+    "start": "next start --port 3000 --turbopack",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
@@ -22,6 +24,8 @@
     "@radix-ui/react-select": "^2.4.4",
     "@radix-ui/react-slot": "^1.5.3",
     "@radix-ui/react-tabs": "^1.2.4",
+    "@videojs/hlsjs-video": "10.9.0",
+    "@videojs/react": "10.9.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^1.88.0",

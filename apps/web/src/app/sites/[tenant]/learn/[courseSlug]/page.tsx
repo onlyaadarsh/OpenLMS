@@ -80,6 +80,9 @@ export default function CoursePlayerPage() {
   const [savedCodeByLesson, setSavedCodeByLesson] = useState<
     Record<string, string>
   >({});
+  const [savedVideoPosByLesson, setSavedVideoPosByLesson] = useState<
+    Record<string, number>
+  >({});
   const [collapsedModules, setCollapsedModules] = useState<Set<string>>(
     new Set(),
   );
@@ -158,12 +161,17 @@ export default function CoursePlayerPage() {
         .map((p: any) => String(p.lesson_id));
 
       const codeMap: Record<string, string> = {};
+      const videoPosMap: Record<string, number> = {};
       for (const p of list) {
         if (p.code_submission) {
           codeMap[String(p.lesson_id)] = String(p.code_submission);
         }
+        if (typeof p.watch_position_seconds === 'number' && p.watch_position_seconds > 0) {
+          videoPosMap[String(p.lesson_id)] = Number(p.watch_position_seconds);
+        }
       }
       setSavedCodeByLesson(codeMap);
+      setSavedVideoPosByLesson(videoPosMap);
     }
 
     // Resume order priority:
@@ -255,7 +263,8 @@ export default function CoursePlayerPage() {
 
   const sendProgressUpdate = async (
     payload: {
-      status: LessonProgressStatus;
+      status?: LessonProgressStatus;
+      watchPositionSeconds?: number;
       quizScore?: number;
       codeSubmission?: string;
       codeLanguage?: string;
@@ -631,6 +640,59 @@ export default function CoursePlayerPage() {
                   lessonTitle={lessonAccess.title}
                   content={lessonAccess.content}
                   initialSavedCode={savedCodeByLesson[lessonAccess._id]}
+                  initialVideoPositionSeconds={
+                    savedVideoPosByLesson[lessonAccess._id] || 0
+                  }
+                  onSaveVideoProgress={(positionSeconds, durationSeconds) => {
+                    if (!isEnrolled) return;
+                    const watchedFraction =
+                      durationSeconds > 0 ? positionSeconds / durationSeconds : 0;
+                    const isAlreadyDone = completedIds.has(lessonAccess._id);
+                    const nextStatus =
+                      isAlreadyDone || watchedFraction >= 0.9
+                        ? LessonProgressStatus.COMPLETED
+                        : LessonProgressStatus.IN_PROGRESS;
+                    setSavedVideoPosByLesson((prev) => ({
+                      ...prev,
+                      [lessonAccess._id]: positionSeconds,
+                    }));
+                    void sendProgressUpdate({
+                      status: nextStatus,
+                      watchPositionSeconds: Math.round(positionSeconds),
+                    });
+                  }}
+                  onVideoEnded={() => {
+                    if (!isEnrolled) return;
+                    void sendProgressUpdate({
+                      status: LessonProgressStatus.COMPLETED,
+                      watchPositionSeconds: lessonAccess.duration_seconds || 0,
+                    });
+                  }}
+                  onRefreshVideoStream={async (videoAssetId) => {
+                    const isStudioPreview =
+                      typeof window !== 'undefined' &&
+                      new URLSearchParams(window.location.search).get('preview') ===
+                        'studio';
+                    const res = await fetch(
+                      `/api/v1/videos/${encodeURIComponent(videoAssetId)}/stream-token`,
+                      {
+                        method: 'POST',
+                        credentials: 'include',
+                        headers: {
+                          'Content-Type': 'application/json',
+                          ...buildTenantClientHeaders(tenant.slug),
+                        },
+                        body: JSON.stringify({
+                          courseId: detail.course._id,
+                          lessonId: lessonAccess._id,
+                          preview: isStudioPreview ? 'studio' : undefined,
+                        }),
+                      },
+                    );
+                    if (!res.ok) return null;
+                    const refreshed = await res.json().catch(() => null);
+                    return refreshed?.hlsStreamUrl || null;
+                  }}
                   onSaveQuizScore={(scorePercent, passed) =>
                     sendProgressUpdate({
                       status: passed

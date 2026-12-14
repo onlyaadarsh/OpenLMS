@@ -137,8 +137,63 @@ export function StudioPageSkeleton({
 export function StorefrontPageSkeleton({
   variant = 'catalog',
 }: {
-  variant?: 'catalog' | 'detail' | 'profile';
+  variant?: 'catalog' | 'detail' | 'profile' | 'home';
 }) {
+  if (variant === 'home') {
+    return (
+      <div
+        className="mx-auto max-w-6xl animate-pulse space-y-10 px-6 py-10"
+        aria-busy="true"
+        aria-label="Loading academy page"
+      >
+        {/* Hero Banner Placeholder */}
+        <div className="grid gap-8 rounded-2xl border border-border bg-card p-6 sm:p-10 lg:grid-cols-12">
+          <div className="space-y-4 lg:col-span-7">
+            <div className="h-5 w-32 rounded-full bg-muted" />
+            <div className="h-10 w-5/6 rounded-lg bg-muted" />
+            <div className="h-4 w-full rounded bg-muted/70" />
+            <div className="h-4 w-3/4 rounded bg-muted/60" />
+            <div className="flex gap-3 pt-2">
+              <div className="h-10 w-36 rounded-md bg-muted" />
+              <div className="h-10 w-32 rounded-md bg-muted/70" />
+            </div>
+          </div>
+          <div className="lg:col-span-5">
+            <div className="h-56 w-full rounded-xl bg-muted/60" />
+          </div>
+        </div>
+
+        {/* Highlights Row Placeholder */}
+        <div className="grid gap-4 sm:grid-cols-3">
+          {[0, 1, 2].map((i) => (
+            <div
+              key={i}
+              className="h-28 rounded-xl border border-border bg-card p-5"
+            >
+              <div className="h-4 w-28 rounded bg-muted" />
+              <div className="mt-3 h-3 w-full rounded bg-muted/60" />
+              <div className="mt-2 h-3 w-2/3 rounded bg-muted/50" />
+            </div>
+          ))}
+        </div>
+
+        {/* Featured Catalog Grid Placeholder */}
+        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          {[0, 1, 2].map((i) => (
+            <div
+              key={i}
+              className="h-72 rounded-xl border border-border bg-card p-4"
+            >
+              <div className="h-36 rounded-lg bg-muted/60" />
+              <div className="mt-4 h-5 w-3/4 rounded bg-muted" />
+              <div className="mt-2 h-4 w-1/2 rounded bg-muted/70" />
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       className="mx-auto max-w-6xl animate-pulse space-y-6 px-6 py-10"
@@ -174,6 +229,37 @@ export function StorefrontPageSkeleton({
       ) : (
         <div className="h-80 rounded-xl border border-border bg-card" />
       )}
+    </div>
+  );
+}
+
+export function TenantShellSkeleton() {
+  return (
+    <div
+      className="flex min-h-screen flex-col bg-background text-foreground"
+      aria-busy="true"
+      aria-label="Loading workspace"
+    >
+      <header className="border-b border-border/80 bg-background">
+        <div className="mx-auto flex h-16 max-w-6xl animate-pulse items-center justify-between gap-4 px-6">
+          <div className="flex items-center gap-3">
+            <div className="h-9 w-9 rounded-lg bg-muted" />
+            <div className="h-5 w-32 rounded bg-muted" />
+          </div>
+          <div className="hidden items-center gap-4 md:flex">
+            <div className="h-4 w-16 rounded bg-muted/70" />
+            <div className="h-4 w-20 rounded bg-muted/70" />
+            <div className="h-4 w-16 rounded bg-muted/70" />
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="h-8 w-8 rounded-full bg-muted" />
+            <div className="h-8 w-20 rounded-md bg-muted/80" />
+          </div>
+        </div>
+      </header>
+      <main className="flex-1">
+        <StorefrontPageSkeleton variant="home" />
+      </main>
     </div>
   );
 }

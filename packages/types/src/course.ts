@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import {
+  VideoCaptionTrackSchema,
+  VideoProcessingStatus,
+} from './video';
 
 export enum CourseAccessType {
   FREE = 'free',
@@ -113,9 +117,15 @@ export const LessonContentBlockSchema = z.discriminatedUnion('kind', [
     id: z.string().min(1),
     kind: z.literal('video'),
     title: z.string().trim().max(200).optional(),
+    videoAssetId: z.string().trim().max(120).optional(),
     assetKey: z.string().trim().max(500).optional(),
     externalUrl: z.string().trim().max(1000).optional(),
     signedUrl: z.string().trim().max(2000).optional(),
+    hlsStreamUrl: z.string().trim().max(2000).optional(),
+    posterSignedUrl: z.string().trim().max(2000).optional(),
+    thumbnailVttUrl: z.string().trim().max(2000).optional(),
+    playbackStatus: z.enum(VideoProcessingStatus).optional(),
+    captions: z.array(VideoCaptionTrackSchema).optional(),
     transcript: z.string().max(100000).optional(),
   }),
   z.object({
@@ -153,8 +163,14 @@ export const LessonContentSchema = z.discriminatedUnion('type', [
     subtitle: z.string().trim().max(400).optional(),
     bannerImageKey: z.string().trim().max(500).optional(),
     bannerImageUrl: z.string().trim().max(1000).optional(),
+    videoAssetId: z.string().trim().max(120).optional(),
     assetKey: z.string().trim().max(500).optional(),
     externalUrl: z.string().trim().max(500).optional(),
+    hlsStreamUrl: z.string().trim().max(2000).optional(),
+    posterSignedUrl: z.string().trim().max(2000).optional(),
+    thumbnailVttUrl: z.string().trim().max(2000).optional(),
+    playbackStatus: z.enum(VideoProcessingStatus).optional(),
+    captions: z.array(VideoCaptionTrackSchema).optional(),
     captionsUrl: z.string().trim().max(500).optional(),
     transcript: z.string().max(100000).optional(),
     blocks: z.array(LessonContentBlockSchema).optional(),

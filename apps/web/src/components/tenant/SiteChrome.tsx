@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { ThemeModePolicy } from '@openlms/types';
 import { Button } from '@/components/ui/button';
+import { StorefrontPageSkeleton } from '@/components/studio/StudioPageSkeleton';
 import { UserProfileMenu } from '@/components/tenant/UserProfileMenu';
 import { useTenantContext, useTenantCopy } from '@/components/tenant/TenantContext';
 import { logoutSession } from '@/lib/client/auth-session';
@@ -91,7 +92,11 @@ export function StorefrontFrame({ children }: { children: React.ReactNode }) {
   return (
     <>
       <SiteHeader />
-      <main className="flex-1">{children}</main>
+      <main className="flex-1">
+        <Suspense fallback={<StorefrontPageSkeleton variant="home" />}>
+          {children}
+        </Suspense>
+      </main>
       <SiteFooter />
     </>
   );

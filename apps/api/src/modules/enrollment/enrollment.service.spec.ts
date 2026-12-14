@@ -283,4 +283,87 @@ describe('EnrollmentService', () => {
     );
     expect(studioView.title).toBe('Paid Lesson');
   });
+
+  it('attaches signed HLS stream URLs for ready VideoAssets on video lessons and rich video blocks', async () => {
+    const richLesson: any = {
+      _id: lessonId,
+      tenant_id: tenantId,
+      course_id: courseId,
+      module_id: moduleId,
+      title: 'HLS Video Lecture',
+      sequence: 0,
+      duration_seconds: 180,
+      is_preview: true,
+      is_mandatory: true,
+      type: LessonType.RICH,
+      content: {
+        type: LessonType.RICH,
+        blocks: [
+          {
+            id: 'vid-block-1',
+            kind: 'video',
+            title: 'Pricing Walkthrough',
+            videoAssetId: 'vid-asset-1',
+          },
+        ],
+      },
+      resources: [],
+    };
+
+    const courseRepoMock: any = {
+      findByIdLean: jest.fn().mockResolvedValue({
+        _id: courseId,
+        status: CoursePublishStatus.PUBLISHED,
+        access_type: CourseAccessType.PAID,
+      }),
+      findLessonById: jest.fn().mockResolvedValue(richLesson),
+      findModuleById: jest.fn().mockResolvedValue({
+        _id: moduleId,
+        is_free_preview: true,
+      }),
+    };
+    const videoRepoMock: any = {
+      findManyByIdsLean: jest.fn().mockResolvedValue([
+        {
+          _id: 'vid-asset-1',
+          tenant_id: tenantId,
+          status: 'ready',
+          hls_master_key: 'tenants/t1/videos/vid-asset-1/hls/v1/master.m3u8',
+          poster_key: 'tenants/t1/videos/vid-asset-1/hls/v1/poster.webp',
+        },
+      ]),
+    };
+    const hlsDeliveryMock: any = {
+      buildPlaybackDescriptor: jest.fn().mockResolvedValue({
+        videoAssetId: 'vid-asset-1',
+        playbackStatus: 'ready',
+        hlsStreamUrl: '/api/v1/videos/vid-asset-1/hls/master.m3u8?pt=signed',
+        posterSignedUrl: 'https://cdn.example.com/poster.webp',
+      }),
+    };
+
+    const service = new EnrollmentService(
+      {} as any,
+      courseRepoMock,
+      {} as any,
+      undefined,
+      undefined,
+      videoRepoMock,
+      hlsDeliveryMock,
+    );
+
+    const granted = await service.getProtectedLessonAccess(
+      tenantId,
+      null,
+      courseId,
+      lessonId,
+    );
+
+    expect(granted.content.blocks[0].hlsStreamUrl).toBe(
+      '/api/v1/videos/vid-asset-1/hls/master.m3u8?pt=signed',
+    );
+    expect(granted.content.blocks[0].posterSignedUrl).toBe(
+      'https://cdn.example.com/poster.webp',
+    );
+  });
 });

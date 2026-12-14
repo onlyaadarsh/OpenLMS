@@ -21,6 +21,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { CodingChallengeRunner } from '@/components/player/CodingChallengeRunner';
+import { HlsVideoPlayer } from '@/components/player/HlsVideoPlayer';
 import { cn } from '@/lib/utils';
 
 function renderInlineBold(text: string): React.ReactNode {
@@ -276,7 +277,11 @@ export interface RichLessonRendererProps {
   lessonTitle: string;
   content: Record<string, any>;
   initialSavedCode?: string;
+  initialVideoPositionSeconds?: number;
   onSaveQuizScore?: (scorePercent: number, passed: boolean) => Promise<void> | void;
+  onSaveVideoProgress?: (positionSeconds: number, durationSeconds: number) => void;
+  onVideoEnded?: () => void;
+  onRefreshVideoStream?: (videoAssetId: string) => Promise<string | null>;
   onSubmitCodingSolution?: (payload: {
     code: string;
     language: CodingLanguage;
@@ -291,19 +296,27 @@ export function RichLessonRenderer({
   lessonTitle,
   content,
   initialSavedCode,
+  initialVideoPositionSeconds = 0,
   onSaveQuizScore,
+  onSaveVideoProgress,
+  onVideoEnded,
+  onRefreshVideoStream,
   onSubmitCodingSolution,
 }: RichLessonRendererProps) {
   const blocks: LessonContentBlock[] = Array.isArray(content.blocks)
     ? content.blocks
     : [];
 
-  const renderVideoMedia = (
-    signedUrl?: string,
-    externalUrl?: string,
-    captionsUrl?: string,
-  ) => {
-    const embedUrl = getEmbeddableVideoUrl(externalUrl);
+  const renderVideoMedia = (params: {
+    signedUrl?: string;
+    externalUrl?: string;
+    hlsStreamUrl?: string;
+    posterSignedUrl?: string;
+    playbackStatus?: string;
+    videoAssetId?: string;
+    captions?: Array<any>;
+  }) => {
+    const embedUrl = getEmbeddableVideoUrl(params.externalUrl);
     if (embedUrl) {
       return (
         <iframe
@@ -315,24 +328,47 @@ export function RichLessonRenderer({
         />
       );
     }
-    if (signedUrl || externalUrl) {
+
+    if (params.hlsStreamUrl || params.signedUrl || params.externalUrl) {
       return (
-        <video
-          controls
-          className="aspect-video w-full rounded-xl bg-black"
-          src={signedUrl || externalUrl}
-        >
-          {captionsUrl ? (
-            <track
-              kind="captions"
-              src={captionsUrl}
-              label="English captions"
-              default
-            />
-          ) : null}
-        </video>
+        <HlsVideoPlayer
+          hlsUrl={params.hlsStreamUrl}
+          fallbackUrl={params.signedUrl || params.externalUrl}
+          posterUrl={params.posterSignedUrl}
+          captions={params.captions}
+          title={lessonTitle}
+          initialPositionSeconds={initialVideoPositionSeconds}
+          onProgressPosition={onSaveVideoProgress}
+          onEnded={onVideoEnded}
+          onRefreshStreamUrl={
+            params.videoAssetId && onRefreshVideoStream
+              ? () => onRefreshVideoStream(params.videoAssetId!)
+              : undefined
+          }
+        />
       );
     }
+
+    if (
+      params.videoAssetId &&
+      params.playbackStatus &&
+      params.playbackStatus !== 'ready'
+    ) {
+      return (
+        <div className="flex aspect-video flex-col items-center justify-center gap-2 rounded-xl border border-border bg-muted/40 p-6 text-center">
+          <PlayCircle className="h-10 w-10 text-primary" />
+          <p className="text-sm font-medium text-foreground">
+            {params.playbackStatus === 'failed'
+              ? 'Video processing failed'
+              : 'Video is processing for adaptive HLS streaming'}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Current status: {params.playbackStatus}. Refresh shortly to watch.
+          </p>
+        </div>
+      );
+    }
+
     return (
       <div className="flex aspect-video items-center justify-center rounded-xl bg-muted text-muted-foreground">
         <PlayCircle className="h-12 w-12" />
@@ -350,11 +386,15 @@ export function RichLessonRenderer({
 
       {/* Top-level primary media when lesson format is VIDEO or DOCUMENT */}
       {lessonType === LessonType.VIDEO
-        ? renderVideoMedia(
-            content.signedUrl,
-            content.externalUrl,
-            content.captionsUrl,
-          )
+        ? renderVideoMedia({
+            signedUrl: content.signedUrl,
+            externalUrl: content.externalUrl,
+            hlsStreamUrl: content.hlsStreamUrl,
+            posterSignedUrl: content.posterSignedUrl,
+            playbackStatus: content.playbackStatus,
+            videoAssetId: content.videoAssetId,
+            captions: content.captions,
+          })
         : null}
 
       {lessonType === LessonType.DOCUMENT ? (
@@ -508,7 +548,15 @@ export function RichLessonRenderer({
                   {block.title}
                 </h3>
               ) : null}
-              {renderVideoMedia(block.signedUrl, block.externalUrl)}
+              {renderVideoMedia({
+                signedUrl: block.signedUrl,
+                externalUrl: block.externalUrl,
+                hlsStreamUrl: block.hlsStreamUrl,
+                posterSignedUrl: block.posterSignedUrl,
+                playbackStatus: block.playbackStatus,
+                videoAssetId: block.videoAssetId,
+                captions: block.captions,
+              })}
             </div>
           );
         }

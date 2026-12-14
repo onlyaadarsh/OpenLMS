@@ -12,6 +12,19 @@ export const config = () => ({
   JWT_SECRET_KEY: process.env.JWT_SECRET_KEY ?? 'default_jwt_secret_key',
   JWT_EXPIRATION_TIME: process.env.JWT_EXPIRATION_TIME ?? '24h',
   LOCAL_UPLOAD_PATH: process.env.LOCAL_UPLOAD_PATH || 'uploads',
+  HLS_STREAM_SIGNING_SECRET:
+    process.env.HLS_STREAM_SIGNING_SECRET ??
+    process.env.JWT_SECRET_KEY ??
+    'default_jwt_secret_key',
+  HLS_DELIVERY_MODE: process.env.HLS_DELIVERY_MODE ?? 'manifest_rewrite',
+  HLS_CDN_BASE_URL: process.env.HLS_CDN_BASE_URL ?? '',
+  VIDEO_MAX_UPLOAD_BYTES: Number(
+    process.env.VIDEO_MAX_UPLOAD_BYTES || 5 * 1024 * 1024 * 1024,
+  ),
+  VIDEO_PART_SIZE_BYTES: Number(
+    process.env.VIDEO_PART_SIZE_BYTES || 8 * 1024 * 1024,
+  ),
+  VIDEO_QUEUE_NAME: process.env.VIDEO_QUEUE_NAME ?? 'video-transcoding',
   AWS: {
     AWS_REGION: process.env.AWS_REGION,
     AWS_BUCKET_NAME: process.env.AWS_BUCKET_NAME,

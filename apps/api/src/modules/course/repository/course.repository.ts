@@ -431,4 +431,21 @@ export class CourseRepository {
       })),
     );
   }
+
+  async findLessonsReferencingVideo(
+    tenantId: string,
+    videoAssetId: string,
+  ): Promise<Array<{ _id: Types.ObjectId; title: string; course_id: Types.ObjectId }>> {
+    return this.lessonModel
+      .find({
+        tenant_id: new Types.ObjectId(tenantId),
+        $or: [
+          { 'content.videoAssetId': videoAssetId },
+          { 'content.blocks.videoAssetId': videoAssetId },
+        ],
+      })
+      .select('_id title course_id')
+      .lean()
+      .exec();
+  }
 }

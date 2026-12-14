@@ -11,6 +11,10 @@ const nextConfig: NextConfig = {
   images: {
     unoptimized: true,
   },
+  experimental: {
+    proxyTimeout: 120_000,
+    middlewareClientMaxBodySize: '100mb',
+  },
   async rewrites() {
     return [
       {

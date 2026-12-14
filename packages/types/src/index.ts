@@ -8,3 +8,4 @@ export * from './payment';
 export * from './certificate';
 export * from './ai';
 export * from './integration';
+export * from './video';

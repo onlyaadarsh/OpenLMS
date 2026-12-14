@@ -23,6 +23,8 @@ import { CertificateService } from 'src/modules/certificate/certificate.service'
 import { StorageAdapter } from 'src/modules/common/service/Storage/interface/StorageAdapter';
 import { CourseRepository } from 'src/modules/course/repository/course.repository';
 import { WebhookDispatcherService } from 'src/modules/integration/service/webhook-dispatcher.service';
+import { VideoRepository } from 'src/modules/video/repository/video.repository';
+import { HlsDeliveryService } from 'src/modules/video/service/hls-delivery.service';
 import { EnrollmentRepository } from './repository/enrollment.repository';
 import { EnrollmentDocument } from './schemas/enrollment.schema';
 
@@ -64,6 +66,12 @@ export class EnrollmentService {
     @Optional()
     @Inject(forwardRef(() => WebhookDispatcherService))
     private readonly webhookDispatcher?: WebhookDispatcherService,
+    @Optional()
+    @Inject(forwardRef(() => VideoRepository))
+    private readonly videoRepository?: VideoRepository,
+    @Optional()
+    @Inject(forwardRef(() => HlsDeliveryService))
+    private readonly hlsDelivery?: HlsDeliveryService,
   ) {}
 
   async enrollInFreeCourse(tenantId: string, userId: string, courseId: string) {
@@ -281,6 +289,72 @@ export class EnrollmentService {
       );
     }
 
+    if (this.videoRepository && this.hlsDelivery) {
+      const videoIds = new Set<string>();
+      if (typeof content.videoAssetId === 'string' && content.videoAssetId) {
+        videoIds.add(content.videoAssetId);
+      }
+      if (Array.isArray(content.blocks)) {
+        for (const block of content.blocks) {
+          if (
+            block &&
+            block.kind === 'video' &&
+            typeof block.videoAssetId === 'string' &&
+            block.videoAssetId
+          ) {
+            videoIds.add(block.videoAssetId);
+          }
+        }
+      }
+
+      if (videoIds.size > 0) {
+        const docs = await this.videoRepository.findManyByIdsLean(
+          tenantId,
+          Array.from(videoIds),
+        );
+        const byId = new Map<string, Record<string, any>>();
+        for (const doc of docs) {
+          byId.set(String(doc._id), doc);
+        }
+        const viewerId = actor?.userId || `preview-${tenantId}`;
+
+        if (
+          typeof content.videoAssetId === 'string' &&
+          byId.has(content.videoAssetId)
+        ) {
+          const playback = await this.hlsDelivery.buildPlaybackDescriptor({
+            tenantId,
+            video: byId.get(content.videoAssetId)!,
+            actorId: viewerId,
+            lessonId: String(lesson._id),
+          });
+          Object.assign(content, playback);
+        }
+
+        if (Array.isArray(content.blocks)) {
+          content.blocks = await Promise.all(
+            content.blocks.map(async (block: Record<string, any>) => {
+              if (
+                block &&
+                block.kind === 'video' &&
+                typeof block.videoAssetId === 'string' &&
+                byId.has(block.videoAssetId)
+              ) {
+                const playback = await this.hlsDelivery.buildPlaybackDescriptor({
+                  tenantId,
+                  video: byId.get(block.videoAssetId)!,
+                  actorId: viewerId,
+                  lessonId: String(lesson._id),
+                });
+                return { ...block, ...playback };
+              }
+              return block;
+            }),
+          );
+        }
+      }
+    }
+
     const signedResources = await Promise.all(
       ((lesson.resources as Array<Record<string, any>>) || []).map(
         async (resource) => {
@@ -421,5 +495,55 @@ export class EnrollmentService {
     }
 
     return { progress, enrollment };
+  }
+
+  async refreshVideoPlaybackUrl(params: {
+    tenantId: string;
+    actor?: AuthenticatedActor;
+    videoId: string;
+    courseId?: string;
+    lessonId?: string;
+    studioPreview?: boolean;
+  }) {
+    if (!this.videoRepository || !this.hlsDelivery) {
+      throw new NotFoundException('Video streaming service is unavailable');
+    }
+
+    if (params.courseId && params.lessonId) {
+      await this.getProtectedLessonAccess(
+        params.tenantId,
+        params.actor,
+        params.courseId,
+        params.lessonId,
+        params.studioPreview,
+      );
+    } else {
+      const canManage = Boolean(
+        params.actor &&
+          (params.actor.isSuperAdmin ||
+            params.actor.permissions.includes(Permission.COURSE_CREATE) ||
+            params.actor.permissions.includes(Permission.COURSE_UPDATE)),
+      );
+      if (!canManage) {
+        throw new ForbiddenException(
+          'Course lesson context or Studio access is required to stream video',
+        );
+      }
+    }
+
+    const video = await this.videoRepository.findByIdLean(
+      params.tenantId,
+      params.videoId,
+    );
+    if (!video) {
+      throw new NotFoundException('Video asset not found');
+    }
+
+    return this.hlsDelivery.buildPlaybackDescriptor({
+      tenantId: params.tenantId,
+      video,
+      actorId: params.actor?.userId || `preview-${params.tenantId}`,
+      lessonId: params.lessonId,
+    });
   }
 }

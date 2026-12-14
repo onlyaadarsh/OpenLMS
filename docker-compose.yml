@@ -17,6 +17,33 @@ services:
     volumes:
       - openlms_redis_data:/data
 
+  video-worker:
+    profiles:
+      - worker
+    build:
+      context: .
+      dockerfile: apps/worker/Dockerfile
+    container_name: openlms-video-worker
+    restart: unless-stopped
+    depends_on:
+      - mongodb
+      - redis
+    environment:
+      REDIS_URL: redis://redis:6379
+      MONGODB_URI: ${MONGODB_URI:-mongodb://mongodb:27017/coder?directConnection=true}
+      DB_NAME: ${DB_NAME:-coder}
+      STORAGE_PROVIDER: ${STORAGE_PROVIDER:-local}
+      LOCAL_UPLOAD_PATH: /app/uploads
+      AWS_REGION: ${AWS_REGION:-auto}
+      AWS_BUCKET_NAME: ${AWS_BUCKET_NAME:-}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-1}
+      FFMPEG_THREADS: ${FFMPEG_THREADS:-2}
+    volumes:
+      - ./apps/api/uploads:/app/uploads
+
 volumes:
   openlms_mongo_data:
   openlms_redis_data:

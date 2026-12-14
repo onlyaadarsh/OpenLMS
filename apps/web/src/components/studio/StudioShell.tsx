@@ -230,6 +230,18 @@ export function StudioShell({ children }: { children: React.ReactNode }) {
                 >
                   Curriculum Builder
                 </Link>
+                <Link
+                  href={withBasePath(basePath, '/studio/programs/videos')}
+                  onClick={() => setMobileNavOpen(false)}
+                  className={cn(
+                    'block rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors',
+                    isActive('/studio/programs/videos', false)
+                      ? 'bg-primary text-primary-foreground shadow-sm'
+                      : 'text-muted-foreground hover:bg-accent hover:text-foreground',
+                  )}
+                >
+                  Video Library
+                </Link>
               </div>
             ) : null}
           </div>

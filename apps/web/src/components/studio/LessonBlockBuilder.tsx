@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Code2,
   FileText,
+  Film,
   Heading,
   HelpCircle,
   Image as ImageIcon,
@@ -24,6 +25,7 @@ import {
   type LessonContent,
   type LessonContentBlock,
   LessonType,
+  type VideoAssetSummary,
 } from '@openlms/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -44,7 +46,9 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { VideoLibraryPickerDialog } from '@/components/studio/videos/VideoLibraryPickerDialog';
 import { buildTenantClientHeaders } from '@/lib/client/tenant-client';
+import { uploadVideoMultipart } from '@/lib/client/video-upload';
 
 function makeId(prefix: string): string {
   return `${prefix}-${Math.random().toString(36).slice(2, 9)}`;
@@ -62,6 +66,7 @@ export interface EditableLessonDraft {
   bannerImageKey: string;
   bannerImageUrl: string;
   bannerPreviewUrl?: string;
+  primaryVideoAssetId: string;
   primaryAssetKey: string;
   primaryExternalUrl: string;
   primaryFileName: string;
@@ -79,6 +84,7 @@ export function createEmptyLessonDraft(moduleId: string): EditableLessonDraft {
     isPreview: false,
     bannerImageKey: '',
     bannerImageUrl: '',
+    primaryVideoAssetId: '',
     primaryAssetKey: '',
     primaryExternalUrl: '',
     primaryFileName: '',
@@ -155,6 +161,7 @@ export function hydrateDraftFromLesson(
     bannerImageKey: String(c.bannerImageKey || ''),
     bannerImageUrl: String(c.bannerImageUrl || ''),
     bannerPreviewUrl: c.bannerSignedUrl || c.bannerImageUrl || undefined,
+    primaryVideoAssetId: String(c.videoAssetId || ''),
     primaryAssetKey: String(c.assetKey || ''),
     primaryExternalUrl: String(c.externalUrl || ''),
     primaryFileName: String(c.fileName || ''),
@@ -206,6 +213,7 @@ export function buildLessonContentPayload(
       subtitle: draft.subtitle.trim() || undefined,
       bannerImageKey: draft.bannerImageKey.trim() || undefined,
       bannerImageUrl: draft.bannerImageUrl.trim() || undefined,
+      videoAssetId: draft.primaryVideoAssetId.trim() || undefined,
       assetKey: draft.primaryAssetKey.trim() || undefined,
       externalUrl: draft.primaryExternalUrl.trim() || undefined,
       transcript: draft.summary.trim() || undefined,
@@ -273,6 +281,8 @@ export function LessonBlockBuilder({
 }: LessonBlockBuilderProps) {
   const [aiLoading, setAiLoading] = useState(false);
   const [uploadingFor, setUploadingFor] = useState<string | null>(null);
+  const [videoUploadPct, setVideoUploadPct] = useState<number | null>(null);
+  const [videoPickerTarget, setVideoPickerTarget] = useState<'primary' | string | null>(null);
   const [showBannerConfig, setShowBannerConfig] = useState(false);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(
     () => new Set(draft.blocks[0] ? [draft.blocks[0].id] : []),
@@ -304,7 +314,14 @@ export function LessonBlockBuilder({
     if (block.kind === 'image')
       return block.title || block.caption || (block.assetKey ? 'Uploaded image' : 'Image block');
     if (block.kind === 'video')
-      return block.title || (block.assetKey ? 'Uploaded video' : block.externalUrl || 'Video block');
+      return (
+        block.title ||
+        (block.videoAssetId
+          ? 'HLS Video Library Asset'
+          : block.assetKey
+            ? 'Uploaded video'
+            : block.externalUrl || 'Video block')
+      );
     if (block.kind === 'document')
       return block.title || block.fileName || 'Document attachment';
     if (block.kind === 'quiz')
@@ -338,6 +355,35 @@ export function LessonBlockBuilder({
       return { key: data.key, url: data.url };
     } finally {
       setUploadingFor(null);
+    }
+  };
+
+  const uploadHlsVideo = async (
+    file: File,
+    targetKey: string,
+  ): Promise<VideoAssetSummary | null> => {
+    onError?.(null);
+    setUploadingFor(targetKey);
+    setVideoUploadPct(0);
+    try {
+      const created = await uploadVideoMultipart({
+        file,
+        title: draft.title.trim() || undefined,
+        tenantSlug,
+        onProgress: (p) => setVideoUploadPct(p.percent),
+      });
+      onStatus?.(
+        `Uploaded "${created.title}". Background HLS transcoding queued automatically.`,
+      );
+      return created;
+    } catch (err) {
+      onError?.(
+        err instanceof Error ? err.message : 'Video upload failed.',
+      );
+      return null;
+    } finally {
+      setUploadingFor(null);
+      setVideoUploadPct(null);
     }
   };
 
@@ -782,30 +828,86 @@ export function LessonBlockBuilder({
             <div className="space-y-3 rounded-lg border border-border p-4">
               <Label className="text-xs font-semibold">
                 {draft.type === LessonType.VIDEO
-                  ? 'Primary Lesson Video Upload / URL'
+                  ? 'Primary Lesson Video (Adaptive HLS / URL)'
                   : 'Primary Workbook / Document Upload'}
               </Label>
               <div className="flex flex-wrap items-center gap-2">
-                <Input
-                  type="file"
-                  accept={
-                    draft.type === LessonType.VIDEO ? 'video/*' : '.pdf,.doc,.docx'
-                  }
-                  onChange={async (e) => {
-                    const f = e.target.files?.[0];
-                    if (!f) return;
-                    const res = await uploadToStorage(f, 'primary');
-                    if (res) {
-                      onChange({
-                        ...draft,
-                        primaryAssetKey: res.key,
-                        primaryFileName: f.name,
-                      });
-                    }
-                  }}
-                  className="max-w-xs cursor-pointer"
-                />
-                {draft.primaryAssetKey ? (
+                {draft.type === LessonType.VIDEO ? (
+                  <>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setVideoPickerTarget('primary')}
+                    >
+                      <Film className="mr-1.5 h-3.5 w-3.5" />
+                      Choose from Video Library
+                    </Button>
+                    <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-input bg-muted/50 px-3 text-xs font-medium hover:bg-muted">
+                      <Upload className="h-3.5 w-3.5" />
+                      {uploadingFor === 'primary' && videoUploadPct !== null
+                        ? `Uploading ${videoUploadPct}%`
+                        : 'Upload Video (Auto-HLS)'}
+                      <input
+                        type="file"
+                        accept="video/*"
+                        className="sr-only"
+                        disabled={Boolean(uploadingFor)}
+                        onChange={async (e) => {
+                          const f = e.target.files?.[0];
+                          if (!f) return;
+                          const vid = await uploadHlsVideo(f, 'primary');
+                          if (vid) {
+                            onChange({
+                              ...draft,
+                              primaryVideoAssetId: vid.id,
+                              primaryFileName: vid.title,
+                            });
+                          }
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  </>
+                ) : (
+                  <Input
+                    type="file"
+                    accept=".pdf,.doc,.docx"
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      if (!f) return;
+                      const res = await uploadToStorage(f, 'primary');
+                      if (res) {
+                        onChange({
+                          ...draft,
+                          primaryAssetKey: res.key,
+                          primaryFileName: f.name,
+                        });
+                      }
+                    }}
+                    className="max-w-xs cursor-pointer"
+                  />
+                )}
+                {draft.primaryVideoAssetId ? (
+                  <Badge variant="default" className="gap-1.5">
+                    <span>
+                      HLS Video: {draft.primaryFileName || draft.primaryVideoAssetId}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label="Detach video"
+                      onClick={() =>
+                        onChange({
+                          ...draft,
+                          primaryVideoAssetId: '',
+                          primaryFileName: '',
+                        })
+                      }
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </Badge>
+                ) : draft.primaryAssetKey ? (
                   <Badge variant="outline">{draft.primaryAssetKey}</Badge>
                 ) : null}
               </div>
@@ -814,7 +916,7 @@ export function LessonBlockBuilder({
                 onChange={(e) =>
                   onChange({ ...draft, primaryExternalUrl: e.target.value })
                 }
-                placeholder="Or paste direct MP4 / external link URL"
+                placeholder="Or paste direct MP4 / YouTube / Vimeo link URL"
               />
             </div>
           ) : null}
@@ -1134,34 +1236,76 @@ export function LessonBlockBuilder({
                               )
                             }
                             placeholder="Video section heading"
-                            className="flex-1"
+                            className="min-w-[180px] flex-1"
                           />
-                          <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-input bg-muted/50 px-3 py-2 text-xs font-medium hover:bg-muted">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setVideoPickerTarget(block.id)}
+                          >
+                            <Film className="mr-1 h-3.5 w-3.5" />
+                            Library
+                          </Button>
+                          <label className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-md border border-input bg-muted/50 px-3 text-xs font-medium hover:bg-muted">
                             <Upload className="h-3.5 w-3.5" />
-                            {uploadingFor === block.id ? 'Uploading...' : 'Upload MP4'}
+                            {uploadingFor === block.id && videoUploadPct !== null
+                              ? `${videoUploadPct}%`
+                              : 'Upload Video'}
                             <input
                               type="file"
                               accept="video/*"
                               className="sr-only"
+                              disabled={Boolean(uploadingFor)}
                               onChange={async (e) => {
                                 const f = e.target.files?.[0];
                                 if (!f) return;
-                                const res = await uploadToStorage(f, block.id);
-                                if (res) {
+                                const vid = await uploadHlsVideo(f, block.id);
+                                if (vid) {
                                   updateBlock(block.id, (b) =>
                                     b.kind === 'video'
                                       ? {
                                           ...b,
-                                          assetKey: res.key,
-                                          signedUrl: res.url,
+                                          videoAssetId: vid.id,
+                                          title: b.title || vid.title,
+                                          playbackStatus: vid.status,
                                         }
                                       : b,
                                   );
                                 }
+                                e.target.value = '';
                               }}
                             />
                           </label>
                         </div>
+                        {block.videoAssetId ? (
+                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-1.5 text-xs">
+                            <span className="truncate font-medium text-foreground">
+                              Linked HLS Video ID: <code>{block.videoAssetId}</code>
+                              {block.playbackStatus ? ` · ${block.playbackStatus}` : ''}
+                            </span>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="h-6 px-2 text-xs"
+                              onClick={() =>
+                                updateBlock(block.id, (b) =>
+                                  b.kind === 'video'
+                                    ? {
+                                        ...b,
+                                        videoAssetId: undefined,
+                                        hlsStreamUrl: undefined,
+                                        playbackStatus: undefined,
+                                      }
+                                    : b,
+                                )
+                              }
+                            >
+                              Detach
+                            </Button>
+                          </div>
+                        ) : null}
                         <Input
                           value={block.externalUrl || ''}
                           onChange={(e) =>
@@ -1800,6 +1944,52 @@ export function LessonBlockBuilder({
           </Button>
         </form>
       </CardContent>
+
+      <VideoLibraryPickerDialog
+        open={Boolean(videoPickerTarget)}
+        tenantSlug={tenantSlug}
+        selectedVideoId={
+          videoPickerTarget === 'primary'
+            ? draft.primaryVideoAssetId
+            : (
+                draft.blocks.find((b) => b.id === videoPickerTarget) as
+                  | Extract<LessonContentBlock, { kind: 'video' }>
+                  | undefined
+              )?.videoAssetId
+        }
+        onClose={() => setVideoPickerTarget(null)}
+        onSelect={(video) => {
+          const durationMin =
+            video.durationSeconds > 0
+              ? Math.max(1, Math.round(video.durationSeconds / 60))
+              : draft.durationMinutes;
+
+          if (videoPickerTarget === 'primary') {
+            onChange({
+              ...draft,
+              primaryVideoAssetId: video.id,
+              primaryFileName: video.title,
+              durationMinutes: durationMin,
+            });
+          } else if (videoPickerTarget) {
+            onChange({
+              ...draft,
+              durationMinutes: durationMin,
+              blocks: draft.blocks.map((b) =>
+                b.id === videoPickerTarget && b.kind === 'video'
+                  ? {
+                      ...b,
+                      videoAssetId: video.id,
+                      title: b.title || video.title,
+                      playbackStatus: video.status,
+                    }
+                  : b,
+              ),
+            });
+          }
+          onStatus?.(`Linked HLS video "${video.title}".`);
+        }}
+      />
     </Card>
   );
 }
