@@ -5,7 +5,8 @@ import {
   HttpException,
   HttpStatus,
 } from '@nestjs/common';
-import { Response } from 'express';
+import type { Request, Response } from 'express';
+import { logger, sanitizeUrlForLog } from 'src/logger/logger.winston';
 
 function resolveHttpErrorPayload(response: string | object): {
   message: string;
@@ -38,6 +39,10 @@ export class GlobalExceptionFilter implements ExceptionFilter {
   catch(exception: unknown, host: ArgumentsHost) {
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<Response>();
+    const request =
+      typeof ctx.getRequest === 'function'
+        ? ctx.getRequest<Request & Record<string, any>>()
+        : undefined;
 
     let status = HttpStatus.INTERNAL_SERVER_ERROR;
     let message = 'Internal server error';
@@ -50,6 +55,29 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       error = resolved.error;
     } else if (exception instanceof Error && process.env.NODE_ENV !== 'production') {
       message = exception.message || 'Internal server error';
+    }
+
+    if (request && !request.__errorLogged) {
+      const safeUrl = sanitizeUrlForLog(
+        request.originalUrl || request.url || '/',
+      );
+      const requestId = String(request.requestId || 'no-req-id');
+      const meta = {
+        context: 'HTTP',
+        requestId,
+        method: request.method || 'UNKNOWN',
+        path: safeUrl,
+        statusCode: status,
+        ...(status >= 500 && exception instanceof Error
+          ? { stack: exception.stack }
+          : {}),
+      };
+      const logLine = `${meta.method} ${safeUrl} ${status} req=${requestId} - ${message}`;
+      if (status >= 500) {
+        logger.error(logLine, meta);
+      } else {
+        logger.warn(logLine, meta);
+      }
     }
 
     response.status(status).json({

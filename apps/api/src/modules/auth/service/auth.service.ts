@@ -200,7 +200,21 @@ export class AuthService {
         permissions,
       };
     } catch (error) {
-      logger.error('Login Error:', error);
+      if (
+        typeof (error as any)?.getStatus === 'function' &&
+        (error as any).getStatus() < 500
+      ) {
+        logger.warn(
+          `Login rejected: ${error instanceof Error ? error.message : 'client error'}`,
+          { context: 'AuthService' },
+        );
+      } else {
+        logger.error('Login Error', {
+          context: 'AuthService',
+          error: error instanceof Error ? error.message : String(error),
+          stack: error instanceof Error ? error.stack : undefined,
+        });
+      }
       throw error;
     }
   }
