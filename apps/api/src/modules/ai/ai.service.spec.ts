@@ -334,4 +334,128 @@ describe('AI Gateway, Adapters, Quotas & Copilot Service', () => {
       global.fetch = originalFetch;
     }
   });
+
+  it('strips reasoning <think> blocks and falls back when OpenAI-compatible endpoints reject response_format', async () => {
+    const compat = registry.getAdapter(AiProviderId.OPENAI_COMPATIBLE);
+
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 400,
+        json: async () => ({
+          error: { message: 'Unsupported parameter: response_format' },
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          choices: [
+            {
+              message: {
+                content: `<think>Consider {invalid json braces} inside reasoning.</think>\nSure, here is the JSON:\n\`\`\`json\n${JSON.stringify({
+                  title: 'Qwen Course',
+                  subtitle: 'Practical AI',
+                  description: 'Built via OpenAI-compatible inference.',
+                  modules: [
+                    {
+                      title: 'Module 1',
+                      description: 'Core concepts',
+                      lessons: [
+                        {
+                          title: 'Lesson 1',
+                          type: 'article',
+                          summary: 'Intro',
+                          durationMinutes: 8,
+                        },
+                      ],
+                    },
+                  ],
+                })}\n\`\`\``,
+              },
+            },
+          ],
+          usage: { prompt_tokens: 30, completion_tokens: 60, total_tokens: 90 },
+        }),
+      });
+
+    const originalFetch = global.fetch;
+    global.fetch = fetchMock as any;
+
+    try {
+      const res = await compat.generateStructured({
+        apiKey: 'sk-compat',
+        baseUrl: 'https://ai.example.com/v1',
+        model: 'qwen-27b',
+        prompt: 'Create a course outline',
+        schema: GeneratedCourseOutlineSchema,
+      });
+
+      expect(res.data.title).toBe('Qwen Course');
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+
+      // Handles array content parts & surfaces explicit error when Groq returns only reasoning
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          choices: [
+            {
+              message: {
+                content: [{ type: 'text', text: 'Part 1 ' }, { type: 'text', text: 'Part 2' }],
+              },
+            },
+          ],
+          usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+        }),
+      });
+      const textRes = await compat.generateText({
+        apiKey: 'sk-compat',
+        baseUrl: 'https://ai.example.com/v1',
+        model: 'qwen-27b',
+        prompt: 'Hi',
+      });
+      expect(textRes.text).toBe('Part 1 Part 2');
+
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          choices: [
+            {
+              finish_reason: 'length',
+              message: {
+                content: '',
+                reasoning: 'Thinking step 1...',
+              },
+            },
+          ],
+        }),
+      });
+      await expect(
+        compat.generateText({
+          apiKey: 'sk-compat',
+          baseUrl: 'https://ai.example.com/v1',
+          model: 'qwen-27b',
+          prompt: 'Hi',
+        }),
+      ).rejects.toThrow(/reasoning without a final answer/i);
+
+      // Parses SSE stream fallback even when server responds with text/event-stream to non-streaming call
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        headers: { get: () => 'text/event-stream' },
+        text: async () =>
+          'data: {"choices":[{"delta":{"content":"Hello "}}]}\n\ndata: {"choices":[{"delta":{"content":"from SSE"}}]}\n\ndata: [DONE]\n',
+      });
+      const sseRes = await compat.generateText({
+        apiKey: 'sk-compat',
+        baseUrl: 'https://ai.example.com/v1',
+        model: 'qwen-27b',
+        prompt: 'Hi',
+      });
+      expect(sseRes.text).toBe('Hello from SSE');
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
 });

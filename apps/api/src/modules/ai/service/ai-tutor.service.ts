@@ -1,4 +1,9 @@
-import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Inject,
+  Injectable,
+} from '@nestjs/common';
 import { z } from 'zod';
 import {
   AiOperationType,
@@ -12,6 +17,7 @@ import {
 } from '@openlms/types';
 import { CourseRepository } from 'src/modules/course/repository/course.repository';
 import { EnrollmentRepository } from 'src/modules/enrollment/repository/enrollment.repository';
+import { stripThinkingTags } from '../adapters/ai-provider.interface';
 import { AiProviderRegistry } from '../adapters/ai-provider.registry';
 import {
   VectorSearchMatch,
@@ -203,11 +209,14 @@ export class AiTutorService {
       .map((h) => `${h.role === 'user' ? 'Learner' : 'Tutor'}: ${h.content}`)
       .join('\n');
 
-    const systemPrompt = [
+    const baseTutorInstructions = [
       'You are an encouraging, strictly grounded AI Study Tutor inside an online LMS course player.',
       'Answer the learner ONLY using facts present in the numbered course context excerpts below.',
       'Do NOT invent facts, code, or external policies not supported by the excerpts.',
       'If the excerpts only partially cover the question, answer what is covered and state clearly what is not mentioned in the indexed lessons.',
+    ];
+    const systemPrompt = [
+      ...baseTutorInstructions,
       'Return valid JSON matching { "answer": string, "citedIndexes": number[] }, listing the exact 0-based excerpt indexes you relied on.',
     ].join(' ');
 
@@ -220,34 +229,83 @@ export class AiTutorService {
       .join('\n');
 
     try {
-      const response = await adapter.generateStructured({
-        systemPrompt,
-        prompt,
-        schema: TutorStructuredOutputSchema,
-        model: resolved.model,
-        apiKey: resolved.apiKey,
-        baseUrl: resolved.baseUrl,
-        temperature: 0.2,
-      });
+      let answerText: string;
+      let citedIndexes: number[] = [];
+      let responseModel = resolved.model;
+      let usage = {
+        promptTokens: 0,
+        completionTokens: 0,
+        totalTokens: 0,
+      };
+
+      try {
+        const response = await adapter.generateStructured({
+          systemPrompt,
+          prompt,
+          schema: TutorStructuredOutputSchema,
+          model: resolved.model,
+          apiKey: resolved.apiKey,
+          baseUrl: resolved.baseUrl,
+          temperature: 0.2,
+        });
+        answerText = response.data.answer;
+        citedIndexes = response.data.citedIndexes;
+        responseModel = response.model;
+        usage = response.usage;
+      } catch (structuredErr) {
+        const message =
+          structuredErr instanceof Error ? structuredErr.message : '';
+        const isJsonFormattingFailure =
+          structuredErr instanceof BadRequestException &&
+          /JSON|structured output|reasoning/i.test(message);
+        if (
+          !isJsonFormattingFailure ||
+          typeof adapter.generateText !== 'function'
+        ) {
+          throw structuredErr;
+        }
+
+        const plainSystemPrompt = [
+          ...baseTutorInstructions,
+          'Reply clearly in plain text or concise Markdown.',
+        ].join(' ');
+
+        const fallback = await adapter.generateText({
+          systemPrompt: plainSystemPrompt,
+          prompt,
+          model: resolved.model,
+          apiKey: resolved.apiKey,
+          baseUrl: resolved.baseUrl,
+          temperature: 0.2,
+          maxTokens: 4096,
+        });
+        const cleanedFallback = stripThinkingTags(fallback.text);
+        if (!cleanedFallback) {
+          throw structuredErr;
+        }
+        answerText = cleanedFallback;
+        responseModel = fallback.model;
+        usage = fallback.usage;
+      }
 
       await this.quotaService.recordUsage({
         tenantId,
         userId: actor.userId,
         provider: resolved.provider,
-        model: response.model,
+        model: responseModel,
         operation: AiOperationType.TUTOR_ASK,
-        promptTokens: response.usage.promptTokens,
-        completionTokens: response.usage.completionTokens,
-        totalTokens: response.usage.totalTokens,
+        promptTokens: usage.promptTokens,
+        completionTokens: usage.completionTokens,
+        totalTokens: usage.totalTokens,
         latencyMs: Date.now() - startedAt,
         status: 'success',
       });
 
       return AskTutorResponseSchema.parse({
-        answer: response.data.answer,
-        citations: this.mapCitations(matches, response.data.citedIndexes),
+        answer: answerText,
+        citations: this.mapCitations(matches, citedIndexes),
         provider: resolved.provider,
-        model: response.model,
+        model: responseModel,
       });
     } catch (error) {
       await this.quotaService.recordUsage({

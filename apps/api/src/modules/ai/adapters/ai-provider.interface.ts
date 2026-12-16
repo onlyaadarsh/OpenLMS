@@ -65,11 +65,22 @@ export interface AiProviderAdapter {
   embedTexts(req: AiEmbedRequest): Promise<AiEmbedResponse>;
 }
 
+export function stripThinkingTags(rawText: string): string {
+  let text = String(rawText || '');
+  text = text.replace(/<think>[\s\S]*?<\/think>/gi, '');
+  if (/<\/think>/i.test(text) && !/<think>/i.test(text)) {
+    text = text.replace(/^[\s\S]*?<\/think>/i, '');
+  }
+  return text.trim();
+}
+
 export function extractAndValidateJson<T>(
   rawText: string,
   schema: z.ZodType<T>,
 ): T {
-  const cleaned = rawText
+  const withoutThinking = stripThinkingTags(rawText);
+  const fencedMatch = withoutThinking.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+  const cleaned = (fencedMatch ? fencedMatch[1] : withoutThinking)
     .trim()
     .replace(/^```(?:json)?\s*/i, '')
     .replace(/\s*```$/i, '')

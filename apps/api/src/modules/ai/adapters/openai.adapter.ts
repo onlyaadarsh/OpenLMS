@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { AiProviderDescriptor, AiProviderId } from '@openlms/types';
 import { assertSafeGatewayUrl } from 'src/modules/payment/security/ssrf-guard';
 import {
@@ -10,6 +10,7 @@ import {
   AiTextRequest,
   AiTextResponse,
   extractAndValidateJson,
+  stripThinkingTags,
 } from './ai-provider.interface';
 
 const OPENAI_DEFAULT_BASE_URL = 'https://api.openai.com/v1';
@@ -18,6 +19,25 @@ abstract class BaseOpenAiCompatibleAdapter implements AiProviderAdapter {
   abstract readonly providerId: AiProviderId;
   abstract readonly descriptor: AiProviderDescriptor;
   protected readonly defaultBaseUrl: string = OPENAI_DEFAULT_BASE_URL;
+  protected readonly logger = new Logger(BaseOpenAiCompatibleAdapter.name);
+
+  private extractMessageText(rawContent: unknown): string {
+    if (typeof rawContent === 'string') {
+      return rawContent;
+    }
+    if (Array.isArray(rawContent)) {
+      return rawContent
+        .map((part) => {
+          if (typeof part === 'string') return part;
+          if (part && typeof part === 'object' && typeof (part as any).text === 'string') {
+            return (part as any).text;
+          }
+          return '';
+        })
+        .join('');
+    }
+    return '';
+  }
 
   protected resolveBaseUrl(reqBaseUrl?: string): string {
     const raw = (reqBaseUrl || this.defaultBaseUrl).replace(/\/$/, '');
@@ -64,20 +84,96 @@ abstract class BaseOpenAiCompatibleAdapter implements AiProviderAdapter {
       body.response_format = { type: 'json_object' };
     }
 
-    const res = await fetch(`${baseUrl}/chat/completions`, {
+    const endpointUrl = `${baseUrl}/chat/completions`;
+    const res = await fetch(endpointUrl, {
       method: 'POST',
       headers,
       body: JSON.stringify(body),
     });
 
-    const data = (await res.json().catch(() => ({}))) as any;
-    if (!res.ok) {
-      throw new BadRequestException(
-        data?.error?.message || `OpenAI API returned HTTP ${res.status}`,
-      );
+    const contentType = res.headers?.get?.('content-type') || '';
+    const rawResponseText =
+      typeof (res as any).text === 'function' ? await res.text() : '';
+    let data: any = {};
+    let sseText = '';
+    if (rawResponseText) {
+      try {
+        data = JSON.parse(rawResponseText);
+      } catch {
+        if (rawResponseText.includes('data:')) {
+          for (const line of rawResponseText.split('\n')) {
+            if (!line.startsWith('data:')) continue;
+            const chunk = line.slice(5).trim();
+            if (!chunk || chunk === '[DONE]') continue;
+            try {
+              const parsed = JSON.parse(chunk);
+              const delta = parsed?.choices?.[0]?.delta?.content;
+              if (typeof delta === 'string') sseText += delta;
+              if (parsed?.usage) data.usage = parsed.usage;
+            } catch {
+              // ignore non-JSON SSE line
+            }
+          }
+        }
+      }
+    } else if (typeof (res as any).json === 'function') {
+      data = await res.json().catch(() => ({}));
     }
 
-    const text = data?.choices?.[0]?.message?.content || '';
+    const upstreamErrorMsg =
+      data?.error?.message ||
+      (typeof data?.error === 'string' ? data.error : undefined) ||
+      data?.message ||
+      data?.detail;
+
+    if (!res.ok || upstreamErrorMsg) {
+      const errorMsg = String(
+        upstreamErrorMsg ||
+          (rawResponseText ? rawResponseText.slice(0, 200) : '') ||
+          `OpenAI API returned HTTP ${res.status}`,
+      );
+      if (
+        jsonObjectMode &&
+        res.status === 400 &&
+        /response_format|json_object|json_schema/i.test(errorMsg)
+      ) {
+        return this.generateText(req, false);
+      }
+      throw new BadRequestException(errorMsg);
+    }
+
+    const choice = data?.choices?.[0];
+    const rawContent =
+      sseText || this.extractMessageText(choice?.message?.content);
+    const reasoningText =
+      typeof choice?.message?.reasoning_content === 'string'
+        ? choice.message.reasoning_content
+        : typeof choice?.message?.reasoning === 'string'
+          ? choice.message.reasoning
+          : '';
+    const cleaned = stripThinkingTags(rawContent);
+    if (!cleaned) {
+      const bodyPreview = rawResponseText
+        ? rawResponseText.slice(0, 240)
+        : JSON.stringify(data || {}).slice(0, 240);
+      this.logger.warn(
+        `Empty final AI content from ${this.providerId}/${model} (${endpointUrl}, HTTP ${res.status}, content-type=${contentType || 'none'}): finish_reason=${String(choice?.finish_reason || 'unknown')} hasReasoning=${Boolean(reasoningText)} bodyPreview=${JSON.stringify(bodyPreview)}`,
+      );
+      if (reasoningText || rawContent.trim()) {
+        throw new BadRequestException(
+          'AI model returned only reasoning without a final answer; increase maxTokens or use a non-thinking prompt.',
+        );
+      }
+      if (!choice) {
+        throw new BadRequestException(
+          `AI endpoint (${endpointUrl}) returned unexpected HTTP ${res.status} (${contentType || 'unknown content-type'}): ${bodyPreview || 'empty body'}`,
+        );
+      }
+      throw new BadRequestException(
+        `AI provider (${model}) returned empty content (finish_reason: ${String(choice?.finish_reason || 'unknown')}).`,
+      );
+    }
+    const text = cleaned;
     const usage = data?.usage || {};
 
     return {
@@ -154,17 +250,29 @@ abstract class BaseOpenAiCompatibleAdapter implements AiProviderAdapter {
   ): Promise<AiStructuredResponse<T>> {
     const systemPrompt = `${req.systemPrompt ? `${req.systemPrompt}\n\n` : ''}Respond strictly with a single valid JSON object.`;
     const res = await this.generateText(
-      { ...req, systemPrompt },
+      {
+        ...req,
+        systemPrompt,
+        maxTokens: req.maxTokens ?? 4096,
+      },
       this.providerId === AiProviderId.OPENAI ||
-        this.providerId === AiProviderId.XAI,
+        this.providerId === AiProviderId.XAI ||
+        this.providerId === AiProviderId.OPENAI_COMPATIBLE,
     );
 
-    return {
-      data: extractAndValidateJson(res.text, req.schema),
-      rawText: res.text,
-      model: res.model,
-      usage: res.usage,
-    };
+    try {
+      return {
+        data: extractAndValidateJson(res.text, req.schema),
+        rawText: res.text,
+        model: res.model,
+        usage: res.usage,
+      };
+    } catch (err) {
+      this.logger.warn(
+        `Structured JSON parse failed for ${this.providerId}/${res.model}: preview=${JSON.stringify(res.text.slice(0, 200))}`,
+      );
+      throw err;
+    }
   }
 
   async embedTexts(req: AiEmbedRequest): Promise<AiEmbedResponse> {

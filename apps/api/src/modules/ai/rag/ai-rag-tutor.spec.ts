@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { Types } from 'mongoose';
 import {
   AiOperationType,
@@ -322,5 +322,92 @@ describe('RAG Chunking, Vector Store Isolation & AI Study Tutor', () => {
         status: 'success',
       }),
     );
+  });
+
+  it('falls back to plain text response with top citations when provider returns non-JSON prose', async () => {
+    const quotaService = {
+      assertAllowedAndResolve: jest.fn().mockResolvedValue({
+        provider: AiProviderId.OPENAI_COMPATIBLE,
+        model: 'qwen-27b',
+        apiKey: 'sk-compat',
+        baseUrl: 'https://ai.example.com/v1',
+      }),
+      recordUsage: jest.fn().mockResolvedValue(undefined),
+    } as any;
+
+    const generateStructured = jest
+      .fn()
+      .mockRejectedValue(
+        new BadRequestException('AI provider returned non-JSON output'),
+      );
+    const generateText = jest.fn().mockResolvedValue({
+      text: '<think>Internal thought</think>\nEvery database query scopes by tenant_id first.',
+      model: 'qwen-27b',
+      usage: { promptTokens: 50, completionTokens: 20, totalTokens: 70 },
+    });
+
+    const registry = {
+      getAdapter: jest.fn().mockReturnValue({
+        generateStructured,
+        generateText,
+      }),
+    } as any;
+
+    const tutorService = new AiTutorService(
+      quotaService,
+      registry,
+      { countChunksByCourse: jest.fn().mockResolvedValue(1) } as any,
+      {
+        indexCourse: jest.fn(),
+        embedQuery: jest.fn().mockResolvedValue(undefined),
+      } as any,
+      {
+        findActiveEnrollment: jest
+          .fn()
+          .mockResolvedValue({ _id: new Types.ObjectId(), status: EnrollmentStatus.ACTIVE }),
+        findUserEnrollmentsWithCourse: jest
+          .fn()
+          .mockResolvedValue([{ status: EnrollmentStatus.ACTIVE, course_id: enrolledCourseId }]),
+      } as any,
+      { findByIdLean: jest.fn() } as any,
+      {
+        searchChunks: jest.fn().mockResolvedValue([
+          {
+            chunkId: 'chunk-1',
+            tenantId,
+            courseId: enrolledCourseId,
+            lessonId: lessonOneId,
+            lessonTitle: 'Tenant Isolation',
+            sourceType: KnowledgeSourceType.ARTICLE,
+            content: 'Every database query filters by tenant_id first.',
+            score: 0.91,
+          },
+        ]),
+      } as any,
+    );
+
+    const answer = await tutorService.askTutor(
+      tenantId,
+      {
+        userId,
+        email: 'student@example.com',
+        tenantId,
+        isSuperAdmin: false,
+        roles: [TenantRole.LEARNER],
+        permissions: [Permission.AI_USE],
+      },
+      {
+        courseId: enrolledCourseId,
+        question: 'How does tenant isolation work?',
+        history: [],
+      },
+    );
+
+    expect(generateText).toHaveBeenCalledTimes(1);
+    expect(answer.answer).toBe(
+      'Every database query scopes by tenant_id first.',
+    );
+    expect(answer.citations).toHaveLength(1);
+    expect(answer.citations[0].lessonId).toBe(lessonOneId);
   });
 });
