@@ -31,6 +31,7 @@ export interface CourseIndexResult {
 @Injectable()
 export class AiIndexerService {
   private readonly logger = new Logger(AiIndexerService.name);
+  private readonly unsupportedEmbeddingsUntil = new Map<string, number>();
 
   constructor(
     private readonly aiRepository: AiRepository,
@@ -40,29 +41,30 @@ export class AiIndexerService {
     private readonly cryptoService: CredentialEncryptionService,
   ) {}
 
-  private async resolveEmbeddingCredential(
+  private async resolveEmbeddingCandidates(
     tenantId: string,
-  ): Promise<EmbeddingCredential | null> {
+  ): Promise<EmbeddingCredential[]> {
     const config = await this.aiConfigService.getStoredConfigCached(tenantId);
     if (config && !config.enabled) {
-      return null;
+      return [];
     }
 
-    const candidates: AiProviderId[] = [];
+    const order: AiProviderId[] = [];
     if (config?.active_provider) {
-      candidates.push(config.active_provider);
+      order.push(config.active_provider);
     }
     for (const provider of [
       AiProviderId.GEMINI,
       AiProviderId.OPENAI,
       AiProviderId.OPENAI_COMPATIBLE,
     ]) {
-      if (!candidates.includes(provider)) {
-        candidates.push(provider);
+      if (!order.includes(provider)) {
+        order.push(provider);
       }
     }
 
-    for (const provider of candidates) {
+    const resolved: EmbeddingCredential[] = [];
+    for (const provider of order) {
       const adapter = this.registry.getAdapter(provider);
       if (!adapter.descriptor.supportsEmbeddings) continue;
 
@@ -83,15 +85,15 @@ export class AiIndexerService {
         continue;
       }
 
-      return {
+      resolved.push({
         provider,
         model: entry?.embedding_model || adapter.descriptor.defaultEmbeddingModel,
         apiKey,
         baseUrl: entry?.base_url,
-      };
+      });
     }
 
-    return null;
+    return resolved;
   }
 
   private async generateVectorsSafe(
@@ -99,29 +101,42 @@ export class AiIndexerService {
     texts: string[],
   ): Promise<{ vectors: number[][]; model?: string }> {
     if (texts.length === 0) return { vectors: [] };
-    const cred = await this.resolveEmbeddingCredential(tenantId);
-    if (!cred) return { vectors: [] };
+    const candidates = await this.resolveEmbeddingCandidates(tenantId);
+    if (candidates.length === 0) return { vectors: [] };
 
-    try {
-      const adapter = this.registry.getAdapter(cred.provider);
-      const result = await adapter.embedTexts({
-        texts,
-        model: cred.model,
-        apiKey: cred.apiKey,
-        baseUrl: cred.baseUrl,
-      });
-      return {
-        vectors: result.vectors || [],
-        model: result.model || cred.model,
-      };
-    } catch (error) {
-      this.logger.warn(
-        `Embedding generation skipped for tenant ${tenantId} (${cred.provider}): ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
-      return { vectors: [] };
+    const now = Date.now();
+    for (const cred of candidates) {
+      const cacheKey = `${tenantId}:${cred.provider}:${cred.baseUrl || ''}:${cred.model || ''}`;
+      const blockedUntil = this.unsupportedEmbeddingsUntil.get(cacheKey);
+      if (blockedUntil && now < blockedUntil) {
+        continue;
+      }
+
+      try {
+        const adapter = this.registry.getAdapter(cred.provider);
+        const result = await adapter.embedTexts({
+          texts,
+          model: cred.model,
+          apiKey: cred.apiKey,
+          baseUrl: cred.baseUrl,
+        });
+        this.unsupportedEmbeddingsUntil.delete(cacheKey);
+        return {
+          vectors: result.vectors || [],
+          model: result.model || cred.model,
+        };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (/unsupported|not support|404|405/i.test(message)) {
+          this.unsupportedEmbeddingsUntil.set(cacheKey, now + 5 * 60_000);
+        }
+        this.logger.warn(
+          `Embedding generation skipped for tenant ${tenantId} (${cred.provider}): ${message}`,
+        );
+      }
     }
+
+    return { vectors: [] };
   }
 
   async embedQuery(

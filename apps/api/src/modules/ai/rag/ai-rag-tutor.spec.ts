@@ -410,4 +410,77 @@ describe('RAG Chunking, Vector Store Isolation & AI Study Tutor', () => {
     expect(answer.citations).toHaveLength(1);
     expect(answer.citations[0].lessonId).toBe(lessonOneId);
   });
+
+  it('falls back to secondary embedding provider and caches unsupported endpoint errors', async () => {
+    const compatEmbed = jest
+      .fn()
+      .mockRejectedValue(new Error("property 'input' is unsupported"));
+    const geminiEmbed = jest.fn().mockResolvedValue({
+      vectors: [[0.2, 0.8]],
+      model: 'text-embedding-004',
+      totalTokens: 5,
+    });
+
+    const aiConfigService = {
+      getStoredConfigCached: jest.fn().mockResolvedValue({
+        enabled: true,
+        active_provider: AiProviderId.OPENAI_COMPATIBLE,
+        providers: [
+          {
+            provider: AiProviderId.OPENAI_COMPATIBLE,
+            encrypted_api_key: 'enc-compat',
+            base_url: 'https://ai.thecoder.in/v1',
+            enabled: true,
+          },
+          {
+            provider: AiProviderId.GEMINI,
+            encrypted_api_key: 'enc-gem',
+            enabled: true,
+          },
+        ],
+      }),
+      getPlatformFallbackKey: jest.fn(),
+    } as any;
+
+    const registry = {
+      getAdapter: jest.fn((provider: AiProviderId) =>
+        provider === AiProviderId.OPENAI_COMPATIBLE
+          ? {
+              descriptor: {
+                providerId: AiProviderId.OPENAI_COMPATIBLE,
+                supportsEmbeddings: true,
+                defaultEmbeddingModel: 'nomic-embed-text',
+              },
+              embedTexts: compatEmbed,
+            }
+          : {
+              descriptor: {
+                providerId: AiProviderId.GEMINI,
+                supportsEmbeddings: true,
+                defaultEmbeddingModel: 'text-embedding-004',
+              },
+              embedTexts: geminiEmbed,
+            },
+      ),
+    } as any;
+
+    const indexer = new AiIndexerService(
+      {} as any,
+      {} as any,
+      aiConfigService,
+      registry,
+      { decryptString: jest.fn().mockReturnValue('key') } as any,
+    );
+
+    const first = await indexer.embedQuery(tenantId, 'first query');
+    expect(first).toEqual([0.2, 0.8]);
+    expect(compatEmbed).toHaveBeenCalledTimes(1);
+    expect(geminiEmbed).toHaveBeenCalledTimes(1);
+
+    // Second call skips already-flagged unsupported OpenAI-compatible embeddings endpoint
+    const second = await indexer.embedQuery(tenantId, 'second query');
+    expect(second).toEqual([0.2, 0.8]);
+    expect(compatEmbed).toHaveBeenCalledTimes(1);
+    expect(geminiEmbed).toHaveBeenCalledTimes(2);
+  });
 });
