@@ -1,16 +1,58 @@
-import { execFile } from 'child_process';
+import { EventEmitter } from 'events';
 import fs from 'fs-extra';
-import { promisify } from 'util';
+import path from 'path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   VideoProcessingStatus,
   type VideoTranscodeLiveProgress,
 } from '@openlms/types';
+
+vi.mock('child_process', () => ({
+  spawn: vi.fn(() => {
+    const child = new EventEmitter() as EventEmitter & {
+      stdout: EventEmitter & { setEncoding: (enc: string) => void };
+      stderr: EventEmitter & { setEncoding: (enc: string) => void };
+      kill: ReturnType<typeof vi.fn>;
+    };
+    child.stdout = Object.assign(new EventEmitter(), {
+      setEncoding: vi.fn(),
+    });
+    child.stderr = Object.assign(new EventEmitter(), {
+      setEncoding: vi.fn(),
+    });
+    child.kill = vi.fn();
+
+    setTimeout(() => {
+      child.stdout.emit('data', 'out_time_us=5000000\n');
+      child.stdout.emit('data', 'out_time_us=10000000\n');
+    }, 5);
+    setTimeout(() => {
+      child.emit('close', 0, null);
+    }, 20);
+
+    return child;
+  }),
+}));
+
+vi.mock('../ffmpeg/media-probe', () => ({
+  probeMediaFile: vi.fn().mockResolvedValue({
+    width: 640,
+    height: 360,
+    durationSeconds: 20,
+    fps: 24,
+    hasAudio: true,
+    rotation: 0,
+  }),
+  generateVisualPreviews: vi.fn().mockResolvedValue({
+    posterPath: '/tmp/poster.jpg',
+    thumbnailVttPath: '/tmp/thumbnails.vtt',
+    storyboardPath: '/tmp/storyboard.jpg',
+  }),
+}));
+
 import { WorkerVideoAssetModel } from '../db/video-asset.model';
 import { createVideoTranscodeProcessor } from '../processor/video-transcode.processor';
 import type { VideoProgressStore } from '../storage/redis-progress.store';
-
-const execFileAsync = promisify(execFile);
 
 const baseConfig = {
   redisUrl: 'redis://127.0.0.1:6379',
@@ -31,7 +73,7 @@ const baseConfig = {
 
 describe('createVideoTranscodeProcessor Redis live state', () => {
   beforeEach(() => {
-    vi.restoreAllMocks();
+    vi.clearAllMocks();
   });
 
   it('writes intermediate states to Redis and persists full metadata to MongoDB only on completion', async () => {
@@ -68,27 +110,8 @@ describe('createVideoTranscodeProcessor Redis live state', () => {
 
     const storageMock: any = {
       downloadToFile: vi.fn(async (_key: string, destPath: string) => {
-        await fs.ensureDir(require('path').dirname(destPath));
-        await execFileAsync('ffmpeg', [
-          '-y',
-          '-f',
-          'lavfi',
-          '-i',
-          'testsrc=size=640x360:rate=24:duration=1.5',
-          '-f',
-          'lavfi',
-          '-i',
-          'sine=frequency=440:duration=1.5',
-          '-c:v',
-          'libx264',
-          '-preset',
-          'ultrafast',
-          '-pix_fmt',
-          'yuv420p',
-          '-c:a',
-          'aac',
-          destPath,
-        ]);
+        await fs.ensureDir(path.dirname(destPath));
+        await fs.writeFile(destPath, 'mock-mp4-bytes');
       }),
       uploadHlsDirectoryAtomically: vi.fn(async ({ remotePrefix }) => ({
         masterKey: `${remotePrefix}/master.m3u8`,
@@ -128,6 +151,9 @@ describe('createVideoTranscodeProcessor Redis live state', () => {
         VideoProcessingStatus.PACKAGING,
       ]),
     );
+    expect(
+      progressUpdates.some((p) => p.processingStage?.includes('Encoding HLS bitrates')),
+    ).toBe(true);
     expect(dbUpdates).toHaveLength(1);
     expect(dbUpdates[0]).toMatchObject({
       status: VideoProcessingStatus.READY,
