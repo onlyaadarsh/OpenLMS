@@ -11,6 +11,7 @@ import { Tenant, TenantSchema } from './schemas/tenant.schema';
 import { TenantResolutionMiddleware } from './tenant-resolution.middleware';
 import { TenantController } from './tenant.controller';
 import { TenantService } from './tenant.service';
+import { VercelDomainsService } from './vercel-domains.service';
 
 @Module({
   imports: [
@@ -22,8 +23,13 @@ import { TenantService } from './tenant.service';
     ThemeModule,
   ],
   controllers: [TenantController],
-  providers: [TenantRepository, TenantService, TenantResolutionMiddleware],
-  exports: [TenantRepository, TenantService],
+  providers: [
+    TenantRepository,
+    TenantService,
+    VercelDomainsService,
+    TenantResolutionMiddleware,
+  ],
+  exports: [TenantRepository, TenantService, VercelDomainsService],
 })
 export class TenantModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {

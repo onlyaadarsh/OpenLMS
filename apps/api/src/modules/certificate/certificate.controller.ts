@@ -2,12 +2,14 @@ import {
   Body,
   Controller,
   Get,
+  Optional,
   Param,
   Post,
   Req,
   Res,
   UseGuards,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import {
@@ -24,6 +26,7 @@ import { CurrentActor } from 'src/modules/common/decorators/current-actor.decora
 import { RequirePermissions } from 'src/modules/common/decorators/permission.decorator';
 import { PermissionGuard } from 'src/modules/common/guards/permission.guard';
 import { TenantGuard } from 'src/modules/common/guards/tenant.guard';
+import { resolveTenantSiteOrigin } from 'src/modules/common/utils/request-origin';
 import { ZodValidationPipe } from 'src/validation/zod-validation.pipe';
 import { CertificateService } from './certificate.service';
 
@@ -33,6 +36,7 @@ export class CertificateController {
   constructor(
     private readonly certificateService: CertificateService,
     private readonly requestContext: RequestContext,
+    @Optional() private readonly configService?: ConfigService,
   ) {}
 
   @Get('verify/:credentialId')
@@ -70,10 +74,13 @@ export class CertificateController {
     const targetUserId =
       body.userId && isAdminIssuer ? body.userId : actor.userId;
 
-    const tenantHost = req.headers['x-tenant-host'] as string | undefined;
-    const proto =
-      (req.headers['x-forwarded-proto'] as string | undefined) || req.protocol;
-    const siteOrigin = tenantHost ? `${proto}://${tenantHost}` : undefined;
+    const siteOrigin = resolveTenantSiteOrigin({
+      req,
+      tenantSlug: this.requestContext.get('tenantSlug'),
+      clientHomepage:
+        this.configService?.get<string>('CLIENT_PAGE') ||
+        process.env.CLIENT_HOMEPAGE,
+    });
 
     return this.certificateService.issueForCompletedEnrollment(
       tenantId,

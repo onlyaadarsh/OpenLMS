@@ -4,6 +4,7 @@ import { CourseModule } from 'src/modules/course/course.module';
 import { EnrollmentModule } from 'src/modules/enrollment/enrollment.module';
 import { NotificationModule } from 'src/modules/notification/notification.module';
 import { UserModule } from 'src/modules/user/user.module';
+import { CashfreeAdapter } from './adapters/cashfree.adapter';
 import { EpayAdapter } from './adapters/epay.adapter';
 import { ManualAdapter } from './adapters/manual.adapter';
 import { PayPalAdapter } from './adapters/paypal.adapter';
@@ -45,6 +46,7 @@ import { PaymentConfigService } from './service/payment-config.service';
     StripeAdapter,
     RazorpayAdapter,
     PayPalAdapter,
+    CashfreeAdapter,
     ManualAdapter,
     PaymentGatewayRegistry,
     PaymentRepository,

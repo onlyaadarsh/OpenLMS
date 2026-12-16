@@ -24,6 +24,13 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { buildTenantClientHeaders } from '@/lib/client/tenant-client';
 
+export interface StudioDomainExternalChallenge {
+  type: string;
+  host: string;
+  value: string;
+  reason?: string;
+}
+
 export interface StudioDomainRecord {
   _id: string;
   host: string;
@@ -32,17 +39,21 @@ export interface StudioDomainRecord {
   verification_token?: string;
   dns_verified: boolean;
   ssl_status: string;
+  cname_target?: string;
+  external_challenges?: StudioDomainExternalChallenge[];
 }
 
 export function CustomDomainsPanel({
   tenantSlug,
   domains,
   cnameTarget,
+  providerMode = 'caddy',
   onReload,
 }: {
   tenantSlug: string;
   domains: StudioDomainRecord[];
   cnameTarget: string;
+  providerMode?: 'caddy' | 'vercel';
   onReload: () => Promise<void>;
 }) {
   const [newHost, setNewHost] = useState('');
@@ -305,11 +316,16 @@ export function CustomDomainsPanel({
                       </p>
                       <div className="mt-1 flex items-center gap-1.5">
                         <span>Target:</span>
-                        <code className="font-mono">{cnameTarget}</code>
+                        <code className="font-mono">
+                          {domain.cname_target || cnameTarget}
+                        </code>
                         <button
                           type="button"
                           onClick={() =>
-                            handleCopy(`cname-${domain._id}`, cnameTarget)
+                            handleCopy(
+                              `cname-${domain._id}`,
+                              domain.cname_target || cnameTarget,
+                            )
                           }
                           className="text-primary hover:underline"
                         >
@@ -350,6 +366,42 @@ export function CustomDomainsPanel({
                         ) : null}
                       </div>
                     ) : null}
+
+                    {domain.external_challenges?.length ? (
+                      <div className="space-y-2 border-t border-border/60 pt-2 sm:col-span-2">
+                        <p className="font-semibold text-foreground">
+                          3. Add Vercel Verification Challenge
+                        </p>
+                        {domain.external_challenges.map((challenge, idx) => (
+                          <div
+                            key={`${challenge.host}-${idx}`}
+                            className="space-y-0.5 rounded border border-border/50 bg-background/60 p-2"
+                          >
+                            <p className="text-muted-foreground">
+                              {challenge.type} Host:{' '}
+                              <code>{challenge.host}</code>
+                            </p>
+                            <div className="flex items-center gap-1.5">
+                              <code className="truncate font-mono">
+                                {challenge.value}
+                              </code>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleCopy(
+                                    `ext-${domain._id}-${idx}`,
+                                    challenge.value,
+                                  )
+                                }
+                                className="text-primary hover:underline"
+                              >
+                                <Copy className="h-3 w-3" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
                   </div>
                 ) : null}
               </div>
@@ -358,25 +410,44 @@ export function CustomDomainsPanel({
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="h-5 w-5 text-primary" />
-            <CardTitle className="text-base">
-              Self-Hosted On-Demand TLS (Caddy)
-            </CardTitle>
-          </div>
-          <CardDescription>
-            Automated HTTPS certificate issuance gated by OpenLMS&#39;s cached{' '}
-            <code>/api/v1/tenants/domains/tls-check</code> endpoint.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <pre className="overflow-x-auto rounded-lg border border-border bg-muted/40 p-4 font-mono text-xs text-foreground">
-            {caddySnippet}
-          </pre>
-        </CardContent>
-      </Card>
+      {providerMode === 'vercel' ? (
+        <Card>
+          <CardHeader>
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="h-5 w-5 text-primary" />
+              <CardTitle className="text-base">
+                Vercel Edge Domains &amp; Automated SSL
+              </CardTitle>
+            </div>
+            <CardDescription>
+              Custom domains added here are automatically registered on your
+              Vercel project via the Vercel Domains REST API. Once DNS
+              verification passes, Vercel automatically issues and renews Edge
+              TLS certificates.
+            </CardDescription>
+          </CardHeader>
+        </Card>
+      ) : (
+        <Card>
+          <CardHeader>
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="h-5 w-5 text-primary" />
+              <CardTitle className="text-base">
+                Self-Hosted On-Demand TLS (Caddy)
+              </CardTitle>
+            </div>
+            <CardDescription>
+              Automated HTTPS certificate issuance gated by OpenLMS&#39;s cached{' '}
+              <code>/api/v1/tenants/domains/tls-check</code> endpoint.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <pre className="overflow-x-auto rounded-lg border border-border bg-muted/40 p-4 font-mono text-xs text-foreground">
+              {caddySnippet}
+            </pre>
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

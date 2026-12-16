@@ -1,0 +1,14 @@
+{
+	# Optional: uncomment and set your email for ACME certificate expiry notices
+	# email admin@billionlogic.com
+}
+
+{$API_DOMAIN:api.openlms.billionlogic.com} {
+	encode gzip zstd
+
+	reverse_proxy api:4000 {
+		header_up X-Forwarded-Host {host}
+		header_up X-Forwarded-Proto {scheme}
+	}
+}
+

@@ -40,6 +40,17 @@ export class TenantDomain {
     default: SslStatus.PENDING,
   })
   ssl_status: SslStatus;
+
+  @Prop({ type: String })
+  cname_target?: string;
+
+  @Prop({ type: [Object], default: undefined })
+  external_challenges?: Array<{
+    type: string;
+    host: string;
+    value: string;
+    reason?: string;
+  }>;
 }
 
 export const TenantDomainSchema = SchemaFactory.createForClass(TenantDomain);

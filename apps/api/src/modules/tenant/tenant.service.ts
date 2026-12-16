@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomBytes } from 'crypto';
@@ -24,6 +25,7 @@ import { ThemeService } from '../theme/theme.service';
 import { TenantRepository } from './repository/tenant.repository';
 import { TenantDocument } from './schemas/tenant.schema';
 import { TenantDomainDocument } from './schemas/tenant-domain.schema';
+import { VercelDomainsService } from './vercel-domains.service';
 
 const TENANT_CACHE_TTL_SECONDS = 300;
 const RESERVED_SLUGS = new Set([
@@ -47,6 +49,7 @@ export class TenantService {
     private readonly themeService: ThemeService,
     private readonly cacheService: CacheService,
     private readonly configService: ConfigService,
+    @Optional() private readonly vercelDomainsService?: VercelDomainsService,
   ) {}
 
   private getBaseDomain(): string {
@@ -223,10 +226,43 @@ export class TenantService {
     }
     const domains =
       await this.tenantRepository.findDomainsByTenantLean(tenantId);
+
+    const expectedSubdomainHost = `${tenant.slug}.${this.getBaseDomain()}`;
+    const staleSubdomains = domains.filter(
+      (d) =>
+        d.type === DomainType.SUBDOMAIN &&
+        String(d.host).toLowerCase() !== expectedSubdomainHost,
+    );
+
+    if (
+      staleSubdomains.length > 0 &&
+      typeof this.tenantRepository.updateSubdomainHost === 'function'
+    ) {
+      const existingTarget = await this.tenantRepository.findDomainByHostLean(
+        expectedSubdomainHost,
+      );
+      if (!existingTarget) {
+        const primaryStale = staleSubdomains[0];
+        const previousHost = String(primaryStale.host);
+        await this.tenantRepository
+          .updateSubdomainHost(String(primaryStale._id), expectedSubdomainHost)
+          .catch(() => undefined);
+        primaryStale.host = expectedSubdomainHost;
+        await this.invalidateTenantCaches(tenantId, tenant.slug, [
+          previousHost,
+          expectedSubdomainHost,
+        ]);
+      }
+    }
+
+    const vercelEnabled = Boolean(this.vercelDomainsService?.isEnabled());
     return {
       tenant,
       domains,
-      cnameTarget: `cname.${this.getBaseDomain()}`,
+      cnameTarget: vercelEnabled
+        ? 'cname.vercel-dns.com'
+        : `cname.${this.getBaseDomain()}`,
+      providerMode: vercelEnabled ? ('vercel' as const) : ('caddy' as const),
     };
   }
 
@@ -263,23 +299,39 @@ export class TenantService {
       throw new ConflictException(`Domain "${host}" is already registered`);
     }
 
+    const vercelEnabled = Boolean(this.vercelDomainsService?.isEnabled());
+    const vercelSync = vercelEnabled
+      ? await this.vercelDomainsService!.addDomainToProject(host)
+      : null;
+
     const verificationToken = `openlms-verify=${randomBytes(12).toString('hex')}`;
+    const cnameTarget =
+      vercelSync?.cnameTarget || `cname.${this.getBaseDomain()}`;
+
     const created = await this.tenantRepository.createDomain({
       tenant_id: new Types.ObjectId(tenantId),
       host,
       type: DomainType.CUSTOM,
-      is_primary: input.isPrimary,
+      is_primary: false,
       verification_token: verificationToken,
       dns_verified: false,
       ssl_status: SslStatus.PENDING,
+      ...(vercelSync
+        ? {
+            cname_target: cnameTarget,
+            external_challenges: vercelSync.externalChallenges,
+          }
+        : {}),
     });
 
     return {
       domain: created,
+      providerMode: vercelEnabled ? ('vercel' as const) : ('caddy' as const),
       dnsInstructions: {
-        cnameTarget: `cname.${this.getBaseDomain()}`,
+        cnameTarget,
         txtRecordName: `_openlms.${host}`,
         txtRecordValue: verificationToken,
+        externalChallenges: vercelSync?.externalChallenges ?? [],
       },
     };
   }
@@ -309,8 +361,32 @@ export class TenantService {
       );
     }
 
+    if (this.vercelDomainsService?.isEnabled()) {
+      const vercelVerify = await this.vercelDomainsService.verifyDomainOnProject(
+        domain.host,
+      );
+      domain.cname_target = vercelVerify.cnameTarget;
+      domain.external_challenges = vercelVerify.externalChallenges;
+
+      if (!vercelVerify.verified) {
+        await this.tenantRepository.saveDomain(domain);
+        throw new BadRequestException(
+          `Vercel domain verification is pending for "${domain.host}". Add the required Vercel TXT record and retry.`,
+        );
+      }
+
+      if (vercelVerify.misconfigured) {
+        domain.external_challenges = undefined;
+        await this.tenantRepository.saveDomain(domain);
+        throw new BadRequestException(
+          `Domain ownership verified, but DNS CNAME for "${domain.host}" does not point to "${vercelVerify.cnameTarget}" yet.`,
+        );
+      }
+    }
+
     domain.dns_verified = true;
     domain.ssl_status = SslStatus.ACTIVE;
+    domain.external_challenges = undefined;
     await this.tenantRepository.saveDomain(domain);
     await Promise.all([
       this.cacheService.del(`tenant:host:${domain.host}`),
@@ -369,6 +445,10 @@ export class TenantService {
       throw new BadRequestException(
         'Promote another verified domain to primary before removing this domain',
       );
+    }
+
+    if (this.vercelDomainsService?.isEnabled()) {
+      await this.vercelDomainsService.removeDomainFromProject(domain.host);
     }
 
     await this.tenantRepository.deleteDomainInTenant(tenantId, domainId);

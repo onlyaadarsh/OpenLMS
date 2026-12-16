@@ -5,6 +5,7 @@ export enum PaymentProviderId {
   RAZORPAY = 'razorpay',
   STRIPE = 'stripe',
   PAYPAL = 'paypal',
+  CASHFREE = 'cashfree',
   MANUAL = 'manual',
 }
 

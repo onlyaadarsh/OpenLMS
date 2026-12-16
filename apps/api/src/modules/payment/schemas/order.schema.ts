@@ -90,7 +90,12 @@ export const OrderSchema = SchemaFactory.createForClass(Order);
 OrderSchema.index({ tenant_id: 1, user_id: 1, createdAt: -1 });
 OrderSchema.index(
   { tenant_id: 1, provider: 1, idempotency_key: 1 },
-  { unique: true, sparse: true },
+  {
+    unique: true,
+    partialFilterExpression: {
+      idempotency_key: { $type: 'string' },
+    },
+  },
 );
 
 OrderSchema.plugin(tenantScopePlugin);

@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Optional, Post, Req, UseGuards } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import {
@@ -15,6 +16,7 @@ import { CurrentActor } from 'src/modules/common/decorators/current-actor.decora
 import { RequirePermissions } from 'src/modules/common/decorators/permission.decorator';
 import { PermissionGuard } from 'src/modules/common/guards/permission.guard';
 import { TenantGuard } from 'src/modules/common/guards/tenant.guard';
+import { resolveTenantSiteOrigin } from 'src/modules/common/utils/request-origin';
 import { ZodValidationPipe } from 'src/validation/zod-validation.pipe';
 import { NotificationService } from './notification.service';
 
@@ -24,13 +26,17 @@ export class NotificationController {
   constructor(
     private readonly notificationService: NotificationService,
     private readonly requestContext: RequestContext,
+    @Optional() private readonly configService?: ConfigService,
   ) {}
 
   private extractSiteOrigin(req: Request): string | undefined {
-    const tenantHost = req.headers['x-tenant-host'] as string | undefined;
-    const proto =
-      (req.headers['x-forwarded-proto'] as string | undefined) || req.protocol;
-    return tenantHost ? `${proto}://${tenantHost}` : undefined;
+    return resolveTenantSiteOrigin({
+      req,
+      tenantSlug: this.requestContext.get('tenantSlug'),
+      clientHomepage:
+        this.configService?.get<string>('CLIENT_PAGE') ||
+        process.env.CLIENT_HOMEPAGE,
+    });
   }
 
   @Post('preview')

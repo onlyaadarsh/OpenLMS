@@ -4,6 +4,7 @@ import { Types } from 'mongoose';
 import * as nodemailer from 'nodemailer';
 import { EmailTemplateType, PreviewEmailInput } from '@openlms/types';
 import { createDefaultThemeConfig } from '@openlms/theme';
+import { normalizeOriginUrl } from 'src/modules/common/utils/request-origin';
 import { ThemeService } from 'src/modules/theme/theme.service';
 import { NotificationRepository } from './repository/notification.repository';
 import { EmailDeliveryStatus } from './schemas/email-log.schema';
@@ -43,9 +44,10 @@ export class NotificationService {
 
   private defaultSiteOrigin(): string {
     return (
-      this.configService?.get<string>('CLIENT_PAGE') ||
-      process.env.CLIENT_HOMEPAGE ||
-      'http://localhost:3000'
+      normalizeOriginUrl(
+        this.configService?.get<string>('CLIENT_PAGE') ||
+          process.env.CLIENT_HOMEPAGE,
+      ) || 'http://localhost:3000'
     );
   }
 

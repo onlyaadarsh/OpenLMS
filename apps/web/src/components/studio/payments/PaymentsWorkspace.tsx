@@ -86,7 +86,7 @@ const VIEW_META: Record<
   gateways: {
     title: 'Gateways',
     description:
-      'Configure API keys, test/live modes, and webhook secrets for Stripe, Razorpay, PayPal, ePay, or manual bank invoices.',
+      'Configure API keys, test/live modes, and webhook secrets for Stripe, Razorpay, PayPal, Cashfree, ePay, or manual bank invoices.',
     icon: CreditCard,
   },
   routing: {

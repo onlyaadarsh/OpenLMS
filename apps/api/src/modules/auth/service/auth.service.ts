@@ -57,7 +57,7 @@ export class AuthService {
     @Optional() private readonly cacheService?: CacheService,
   ) {}
 
-  async register(input: RegisterPayload) {
+  async register(input: RegisterPayload, incomingHost?: string) {
     const email = input.email.trim().toLowerCase();
     const existing = await this.userRepository.findByEmailLean(email);
     if (existing) {
@@ -110,8 +110,9 @@ export class AuthService {
       const displayName =
         [user.first_name, user.last_name].filter(Boolean).join(' ') ||
         user.email;
+      const { siteOrigin } = this.resolveSafeResetBaseUrl(incomingHost);
       this.notificationService
-        .sendWelcomeEmail(activeTenantId, user.email, displayName)
+        .sendWelcomeEmail(activeTenantId, user.email, displayName, siteOrigin)
         .catch(() => undefined);
     }
 
@@ -319,9 +320,10 @@ export class AuthService {
     }
 
     if (resolvedSlug) {
+      const sitePathOrigin = `${configuredOrigin}/site/${encodeURIComponent(resolvedSlug)}`;
       return {
-        resetBaseUrl: `${configuredClientBase}/site/${encodeURIComponent(resolvedSlug)}`,
-        siteOrigin: configuredOrigin,
+        resetBaseUrl: sitePathOrigin,
+        siteOrigin: sitePathOrigin,
       };
     }
 

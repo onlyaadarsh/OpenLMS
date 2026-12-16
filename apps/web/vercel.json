@@ -1,0 +1,6 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "cd ../.. && pnpm install --frozen-lockfile",
+  "buildCommand": "cd ../.. && pnpm --filter @openlms/types build && pnpm --filter @openlms/theme build && node apps/web/scripts/sync-player-skin.mjs && pnpm --filter @openlms/web exec next build"
+}
+

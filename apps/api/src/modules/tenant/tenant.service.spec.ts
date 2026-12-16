@@ -1,6 +1,12 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Types } from 'mongoose';
+
+const mockResolveTxt = jest.fn();
+jest.mock('node:dns/promises', () => ({
+  __esModule: true,
+  resolveTxt: (...args: unknown[]) => mockResolveTxt(...args),
+}));
 import {
   DomainType,
   TenantAccountType,
@@ -14,6 +20,7 @@ describe('TenantService', () => {
   let cacheService: CacheService;
 
   beforeEach(async () => {
+    mockResolveTxt.mockReset();
     cacheService = new CacheService();
     await cacheService.onModuleInit();
   });
@@ -213,5 +220,134 @@ describe('TenantService', () => {
       String(unverifiedDomain._id),
     );
     expect(removed.deleted).toBe(true);
+  });
+
+  it('syncs custom domains with VercelDomainsService when enabled', async () => {
+    const tenantId = new Types.ObjectId();
+    const domainId = new Types.ObjectId();
+    let storedDomain: any = null;
+
+    const tenantRepoMock: any = {
+      findDomainByHostLean: jest.fn(async () => storedDomain),
+      createDomain: jest.fn(async (payload: any) => {
+        storedDomain = { _id: domainId, ...payload };
+        return storedDomain;
+      }),
+      findDomainByIdAndTenant: jest.fn(async () => storedDomain),
+      saveDomain: jest.fn(async (doc: any) => {
+        storedDomain = doc;
+        return doc;
+      }),
+      deleteDomainInTenant: jest.fn(async () => storedDomain),
+    };
+
+    const vercelMock: any = {
+      isEnabled: jest.fn(() => true),
+      addDomainToProject: jest.fn(async () => ({
+        verified: false,
+        misconfigured: true,
+        cnameTarget: 'cname.vercel-dns-017.com',
+        externalChallenges: [
+          {
+            type: 'TXT',
+            host: '_vercel.thecoder.in',
+            value: 'vc-domain-verify=learn.thecoder.in,xyz',
+          },
+        ],
+      })),
+      verifyDomainOnProject: jest
+        .fn()
+        .mockResolvedValueOnce({
+          verified: true,
+          misconfigured: true,
+          cnameTarget: 'cname.vercel-dns-017.com',
+          externalChallenges: [],
+        })
+        .mockResolvedValueOnce({
+          verified: true,
+          misconfigured: false,
+          cnameTarget: 'cname.vercel-dns-017.com',
+          externalChallenges: [],
+        }),
+      removeDomainFromProject: jest.fn(async () => undefined),
+    };
+
+    const service = new TenantService(
+      tenantRepoMock,
+      {} as any,
+      {} as any,
+      cacheService,
+      new ConfigService({ PLATFORM_BASE_DOMAIN: 'openlms.billionlogic.com' }),
+      vercelMock,
+    );
+
+    const added = await service.addCustomDomain(String(tenantId), {
+      host: 'learn.thecoder.in',
+      isPrimary: false,
+    });
+    expect(added.providerMode).toBe('vercel');
+    expect(added.dnsInstructions.cnameTarget).toBe('cname.vercel-dns-017.com');
+    expect(added.dnsInstructions.externalChallenges).toHaveLength(1);
+
+    mockResolveTxt.mockResolvedValue([[added.dnsInstructions.txtRecordValue]]);
+
+    await expect(
+      service.verifyCustomDomain(String(tenantId), String(domainId)),
+    ).rejects.toThrow(/does not point to "cname\.vercel-dns-017\.com"/i);
+
+    const verified = await service.verifyCustomDomain(
+      String(tenantId),
+      String(domainId),
+    );
+    expect(verified.verified).toBe(true);
+    expect(verified.domain.dns_verified).toBe(true);
+
+    await service.removeCustomDomain(String(tenantId), String(domainId));
+    expect(vercelMock.removeDomainFromProject).toHaveBeenCalledWith(
+      'learn.thecoder.in',
+    );
+  });
+
+  it('reconciles stale .openlms.local subdomain hosts when PLATFORM_BASE_DOMAIN changes', async () => {
+    const tenantId = new Types.ObjectId();
+    const subdomainDoc: any = {
+      _id: new Types.ObjectId(),
+      tenant_id: tenantId,
+      host: 'thecoder.openlms.local',
+      type: DomainType.SUBDOMAIN,
+      is_primary: true,
+      dns_verified: true,
+    };
+
+    const tenantRepoMock: any = {
+      findByIdLean: jest.fn(async () => ({
+        _id: tenantId,
+        slug: 'thecoder',
+        name: 'The Coder',
+        status: TenantStatus.ACTIVE,
+      })),
+      findDomainsByTenantLean: jest.fn(async () => [subdomainDoc]),
+      findDomainByHostLean: jest.fn(async () => null),
+      updateSubdomainHost: jest.fn(async () => ({
+        ...subdomainDoc,
+        host: 'thecoder.openlms.billionlogic.com',
+      })),
+    };
+
+    const service = new TenantService(
+      tenantRepoMock,
+      {} as any,
+      {} as any,
+      cacheService,
+      new ConfigService({ PLATFORM_BASE_DOMAIN: 'openlms.billionlogic.com' }),
+    );
+
+    const details = await service.getTenantDetails(String(tenantId));
+    expect(tenantRepoMock.updateSubdomainHost).toHaveBeenCalledWith(
+      String(subdomainDoc._id),
+      'thecoder.openlms.billionlogic.com',
+    );
+    expect(details.domains[0].host).toBe('thecoder.openlms.billionlogic.com');
+    expect(details.cnameTarget).toBe('cname.openlms.billionlogic.com');
   });
 });

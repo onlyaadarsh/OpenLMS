@@ -8,7 +8,7 @@
     "dev": "next dev --port 3000 --turbopack",
     "prebuild": "node scripts/sync-player-skin.mjs",
     "build": "next build --turbopack",
-    "start": "next start --port 3000 --turbopack",
+    "start": "next start --port 3000",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"

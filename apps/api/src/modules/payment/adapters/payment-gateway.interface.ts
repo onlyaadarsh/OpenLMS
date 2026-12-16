@@ -47,6 +47,13 @@ export type GatewayCheckoutAction =
       currency: string;
     }
   | {
+      type: 'cashfree_modal';
+      paymentSessionId: string;
+      orderId: string;
+      environment: 'sandbox' | 'production';
+      returnUrl: string;
+    }
+  | {
       type: 'manual_instructions';
       instructions: string;
       invoiceNumber: string;

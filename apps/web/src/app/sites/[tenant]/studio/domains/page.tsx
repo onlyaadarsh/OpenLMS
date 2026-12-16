@@ -13,7 +13,8 @@ import { buildTenantClientHeaders } from '@/lib/client/tenant-client';
 export default function StudioDomainsPage() {
   const { tenant } = useTenantContext();
   const [domains, setDomains] = useState<StudioDomainRecord[]>([]);
-  const [cnameTarget, setCnameTarget] = useState('cname.openlms.local');
+  const [cnameTarget, setCnameTarget] = useState('');
+  const [providerMode, setProviderMode] = useState<'caddy' | 'vercel'>('caddy');
   const [loading, setLoading] = useState(true);
 
   const loadDomains = useCallback(async () => {
@@ -28,6 +29,9 @@ export default function StudioDomainsPage() {
       const data = await res.json().catch(() => null);
       if (data?.domains) setDomains(data.domains);
       if (data?.cnameTarget) setCnameTarget(data.cnameTarget);
+      if (data?.providerMode === 'vercel' || data?.providerMode === 'caddy') {
+        setProviderMode(data.providerMode);
+      }
     } finally {
       setLoading(false);
     }
@@ -57,6 +61,7 @@ export default function StudioDomainsPage() {
           tenantSlug={tenant.slug}
           domains={domains}
           cnameTarget={cnameTarget}
+          providerMode={providerMode}
           onReload={loadDomains}
         />
       )}

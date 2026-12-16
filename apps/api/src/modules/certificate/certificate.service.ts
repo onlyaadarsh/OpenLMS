@@ -22,6 +22,7 @@ import {
 } from '@openlms/types';
 import { CacheService } from 'src/modules/cache/cache.service';
 import { StorageAdapter } from 'src/modules/common/service/Storage/interface/StorageAdapter';
+import { normalizeOriginUrl } from 'src/modules/common/utils/request-origin';
 import { CourseRepository } from 'src/modules/course/repository/course.repository';
 import { EnrollmentRepository } from 'src/modules/enrollment/repository/enrollment.repository';
 import { WebhookDispatcherService } from 'src/modules/integration/service/webhook-dispatcher.service';
@@ -79,16 +80,25 @@ export class CertificateService {
     const domains =
       await this.tenantRepository.findDomainsByTenantLean(tenantId);
     const primaryDomain = domains.find((d) => d.is_primary) || domains[0];
-    if (primaryDomain?.host) {
-      const protocol =
-        process.env.NODE_ENV === 'production' ? 'https' : 'http';
+    const isProd = process.env.NODE_ENV === 'production';
+
+    if (
+      primaryDomain?.host &&
+      (isProd || !String(primaryDomain.host).toLowerCase().endsWith('.local'))
+    ) {
+      const protocol = isProd ? 'https' : 'http';
       return `${protocol}://${primaryDomain.host}`;
     }
-    return (
-      this.configService?.get<string>('CLIENT_PAGE') ||
-      process.env.CLIENT_HOMEPAGE ||
-      'http://localhost:3000'
-    );
+
+    const clientOrigin =
+      normalizeOriginUrl(
+        this.configService?.get<string>('CLIENT_PAGE') ||
+          process.env.CLIENT_HOMEPAGE,
+      ) || 'http://localhost:3000';
+    const tenant = await this.tenantRepository.findByIdLean(tenantId);
+    return tenant?.slug
+      ? `${clientOrigin}/site/${encodeURIComponent(String(tenant.slug))}`
+      : clientOrigin;
   }
 
   private toDetailDto(

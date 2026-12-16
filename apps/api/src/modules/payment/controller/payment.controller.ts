@@ -35,6 +35,7 @@ import { CurrentActor } from 'src/modules/common/decorators/current-actor.decora
 import { RequirePermissions } from 'src/modules/common/decorators/permission.decorator';
 import { PermissionGuard } from 'src/modules/common/guards/permission.guard';
 import { TenantGuard } from 'src/modules/common/guards/tenant.guard';
+import { resolveCheckoutOrigins } from 'src/modules/common/utils/request-origin';
 import { ZodValidationPipe } from 'src/validation/zod-validation.pipe';
 import { PaymentGatewayRegistry } from '../adapters/payment-gateway.registry';
 import { PaymentCheckoutService } from '../service/payment-checkout.service';
@@ -169,13 +170,11 @@ export class PaymentController {
     @Req() req: Request,
   ) {
     const tenantId = this.requestContext.get('tenantId')!;
-    const proto =
-      (req.headers['x-forwarded-proto'] as string | undefined) || req.protocol;
-    const apiHost = req.get('host') || 'localhost:4000';
-    const tenantHost = req.headers['x-tenant-host'] as string | undefined;
-    const siteOrigin = tenantHost
-      ? `${proto}://${tenantHost}`
-      : this.configService.get<string>('CLIENT_PAGE') || 'http://localhost:3000';
+    const { siteOrigin, apiOrigin } = resolveCheckoutOrigins({
+      req,
+      apiPublicUrl: this.configService.get<string>('API_PUBLIC_URL'),
+      clientHomepage: this.configService.get<string>('CLIENT_PAGE'),
+    });
 
     return this.paymentCheckoutService.createCheckout(
       tenantId,
@@ -184,7 +183,7 @@ export class PaymentController {
       body,
       {
         siteOrigin,
-        apiOrigin: `${proto}://${apiHost}`,
+        apiOrigin,
       },
     );
   }

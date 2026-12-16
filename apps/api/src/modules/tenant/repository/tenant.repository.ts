@@ -69,6 +69,15 @@ export class TenantRepository {
     return doc.save();
   }
 
+  async updateSubdomainHost(domainId: string, host: string) {
+    if (!Types.ObjectId.isValid(domainId)) return null;
+    return this.domainModel.findByIdAndUpdate(
+      domainId,
+      { $set: { host: host.toLowerCase() } },
+      { new: true },
+    );
+  }
+
   async clearPrimaryFlags(tenantId: string) {
     return this.domainModel.updateMany(
       { tenant_id: new Types.ObjectId(tenantId) },

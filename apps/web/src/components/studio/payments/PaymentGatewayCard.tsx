@@ -264,6 +264,11 @@ export function PaymentGatewayCard({
                         : field.placeholder || ''
                     }
                   />
+                  {field.description ? (
+                    <p className="text-[11px] text-muted-foreground">
+                      {field.description}
+                    </p>
+                  ) : null}
                 </div>
               );
             })}
@@ -421,7 +426,9 @@ export function PaymentGatewayCard({
                 placeholder={
                   entry.hasWebhookSecret
                     ? 'Leave blank to keep saved secret'
-                    : 'whsec_... or bank IPN secret'
+                    : descriptor.providerId === 'cashfree'
+                      ? 'Optional override (defaults to Client Secret)'
+                      : 'whsec_... or bank IPN secret'
                 }
               />
             </div>

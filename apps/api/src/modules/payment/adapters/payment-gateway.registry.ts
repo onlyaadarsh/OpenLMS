@@ -1,5 +1,6 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Optional } from '@nestjs/common';
 import type { PaymentGatewayDescriptor } from '@openlms/types';
+import { CashfreeAdapter } from './cashfree.adapter';
 import { EpayAdapter } from './epay.adapter';
 import { ManualAdapter } from './manual.adapter';
 import { PaymentGatewayAdapter } from './payment-gateway.interface';
@@ -17,11 +18,15 @@ export class PaymentGatewayRegistry {
     stripeAdapter: StripeAdapter,
     paypalAdapter: PayPalAdapter,
     manualAdapter: ManualAdapter,
+    @Optional() cashfreeAdapter?: CashfreeAdapter,
   ) {
     this.register(epayAdapter);
     this.register(stripeAdapter);
     this.register(razorpayAdapter);
     this.register(paypalAdapter);
+    if (cashfreeAdapter) {
+      this.register(cashfreeAdapter);
+    }
     this.register(manualAdapter);
   }
 

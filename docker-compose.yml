@@ -17,6 +17,128 @@ services:
     volumes:
       - openlms_redis_data:/data
 
+  api:
+    profiles:
+      - api
+      - app
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    container_name: openlms-api
+    restart: unless-stopped
+    depends_on:
+      - mongodb
+      - redis
+    ports:
+      - '4000:4000'
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: ${PORT:-4000}
+      CLIENT_HOMEPAGE: ${CLIENT_HOMEPAGE:-https://openlms.billionlogic.com}
+      API_PUBLIC_URL: ${API_PUBLIC_URL:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      PLATFORM_BASE_DOMAIN: ${PLATFORM_BASE_DOMAIN:-openlms.billionlogic.com}
+      VERCEL_AUTH_TOKEN: ${VERCEL_AUTH_TOKEN:-}
+      VERCEL_PROJECT_ID: ${VERCEL_PROJECT_ID:-}
+      VERCEL_TEAM_ID: ${VERCEL_TEAM_ID:-}
+      MONGODB_URI: ${MONGODB_URI:-mongodb://mongodb:27017/coder?directConnection=true}
+      DB_NAME: ${DB_NAME:-coder}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+      VIDEO_QUEUE_NAME: ${VIDEO_QUEUE_NAME:-video-transcoding}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-replace-with-strong-random-jwt-secret}
+      JWT_EXPIRATION_TIME: ${JWT_EXPIRATION_TIME:-24h}
+      CREDENTIALS_ENCRYPTION_KEY: ${CREDENTIALS_ENCRYPTION_KEY:-replace-with-32-char-random-encryption-secret}
+      HLS_STREAM_SIGNING_SECRET: ${HLS_STREAM_SIGNING_SECRET:-}
+      HLS_DELIVERY_MODE: ${HLS_DELIVERY_MODE:-manifest_rewrite}
+      HLS_CDN_BASE_URL: ${HLS_CDN_BASE_URL:-}
+      STORAGE_PROVIDER: ${STORAGE_PROVIDER:-local}
+      LOCAL_UPLOAD_PATH: /app/uploads
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      AWS_REGION: ${AWS_REGION:-auto}
+      AWS_BUCKET_NAME: ${AWS_BUCKET_NAME:-}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-noreply@openlms.local}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      XAI_API_KEY: ${XAI_API_KEY:-}
+      OPENAI_COMPATIBLE_API_KEY: ${OPENAI_COMPATIBLE_API_KEY:-}
+    volumes:
+      - ./apps/api/uploads:/app/uploads
+
+  web:
+    profiles:
+      - app
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_ROOT_DOMAIN: ${NEXT_PUBLIC_ROOT_DOMAIN:-openlms.billionlogic.com}
+        PLATFORM_BASE_DOMAIN: ${PLATFORM_BASE_DOMAIN:-openlms.billionlogic.com}
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-https://openlms.billionlogic.com}
+        API_INTERNAL_URL: ${API_INTERNAL_URL:-http://api:4000}
+    container_name: openlms-web
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - '3000:3000'
+    environment:
+      NODE_ENV: production
+      HOSTNAME: 0.0.0.0
+      PORT: 3000
+      NEXT_PUBLIC_ROOT_DOMAIN: ${NEXT_PUBLIC_ROOT_DOMAIN:-openlms.billionlogic.com}
+      PLATFORM_BASE_DOMAIN: ${PLATFORM_BASE_DOMAIN:-openlms.billionlogic.com}
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-https://openlms.billionlogic.com}
+      API_INTERNAL_URL: ${API_INTERNAL_URL:-http://api:4000}
+
+  caddy:
+    profiles:
+      - app
+    image: caddy:2-alpine
+    container_name: openlms-caddy
+    restart: unless-stopped
+    depends_on:
+      - web
+      - api
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    environment:
+      PLATFORM_BASE_DOMAIN: ${PLATFORM_BASE_DOMAIN:-openlms.billionlogic.com}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+  caddy-api:
+    profiles:
+      - api
+    image: caddy:2-alpine
+    container_name: openlms-caddy-api
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    environment:
+      API_DOMAIN: ${API_DOMAIN:-api.openlms.billionlogic.com}
+    volumes:
+      - ./Caddyfile.api:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
   video-worker:
     profiles:
       - worker
@@ -47,3 +169,5 @@ services:
 volumes:
   openlms_mongo_data:
   openlms_redis_data:
+  caddy_data:
+  caddy_config:

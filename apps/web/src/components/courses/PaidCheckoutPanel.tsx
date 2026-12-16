@@ -44,15 +44,38 @@ declare global {
     Razorpay?: new (options: Record<string, any>) => {
       open: () => void;
     };
+    Cashfree?: (options: { mode: 'sandbox' | 'production' }) => {
+      checkout: (options: {
+        paymentSessionId: string;
+        returnUrl?: string;
+        redirectTarget?: '_self' | '_blank' | '_modal';
+      }) => Promise<{
+        error?: { message?: string };
+        redirect?: boolean;
+        paymentDetails?: Record<string, unknown>;
+      }>;
+    };
   }
 }
 
-async function ensureRazorpayScript(): Promise<boolean> {
+async function loadExternalScript(
+  src: string,
+  isReady: () => boolean,
+): Promise<boolean> {
   if (typeof window === 'undefined') return false;
-  if (window.Razorpay) return true;
+  if (isReady()) return true;
   return new Promise((resolve) => {
+    const existing = document.querySelector<HTMLScriptElement>(
+      `script[src="${src}"]`,
+    );
+    if (existing) {
+      existing.addEventListener('load', () => resolve(isReady()), { once: true });
+      existing.addEventListener('error', () => resolve(false), { once: true });
+      return;
+    }
+
     const script = document.createElement('script');
-    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    script.src = src;
     script.async = true;
     script.onload = () => resolve(true);
     script.onerror = () => resolve(false);
@@ -215,8 +238,43 @@ export function PaidCheckoutPanel({
         return;
       }
 
+      const verifyGatewayPayment = async (
+        orderId: string,
+        provider: string,
+        payload: Record<string, unknown>,
+        fallbackMessage: string,
+      ) => {
+        const verifyRes = await fetch('/api/v1/payments/verify', {
+          method: 'POST',
+          credentials: 'include',
+          headers: {
+            'Content-Type': 'application/json',
+            ...buildTenantClientHeaders(tenant.slug),
+          },
+          body: JSON.stringify({
+            orderId,
+            provider,
+            payload,
+          }),
+        });
+        const verified = await verifyRes.json().catch(() => ({}));
+        if (verifyRes.ok && verified.verified) {
+          onSuccess();
+        } else {
+          setError(
+            extractApiErrorMessage(
+              verified.failureReason || verified,
+              fallbackMessage,
+            ),
+          );
+        }
+      };
+
       if (action.type === 'razorpay_modal') {
-        const loaded = await ensureRazorpayScript();
+        const loaded = await loadExternalScript(
+          'https://checkout.razorpay.com/v1/checkout.js',
+          () => Boolean(window.Razorpay),
+        );
         if (!loaded || !window.Razorpay) {
           setError('Unable to load Razorpay Checkout modal.');
           return;
@@ -228,33 +286,55 @@ export function PaidCheckoutPanel({
           order_id: action.orderId,
           name: theme.branding.brandName || tenant.name,
           handler: async (rzpRes: Record<string, string>) => {
-            const verifyRes = await fetch('/api/v1/payments/verify', {
-              method: 'POST',
-              credentials: 'include',
-              headers: {
-                'Content-Type': 'application/json',
-                ...buildTenantClientHeaders(tenant.slug),
-              },
-              body: JSON.stringify({
-                orderId: data.orderId,
-                provider: 'razorpay',
-                payload: rzpRes,
-              }),
-            });
-            const verified = await verifyRes.json().catch(() => ({}));
-            if (verifyRes.ok && verified.verified) {
-              onSuccess();
-            } else {
-              setError(
-                extractApiErrorMessage(
-                  verified.failureReason || verified,
-                  'Razorpay payment verification failed.',
-                ),
-              );
-            }
+            await verifyGatewayPayment(
+              data.orderId,
+              'razorpay',
+              rzpRes,
+              'Razorpay payment verification failed.',
+            );
           },
         });
         rzp.open();
+        return;
+      }
+
+      if (action.type === 'cashfree_modal') {
+        const loaded = await loadExternalScript(
+          'https://sdk.cashfree.com/js/v3/cashfree.js',
+          () => Boolean(window.Cashfree),
+        );
+        if (!loaded || !window.Cashfree) {
+          setError('Unable to load Cashfree Checkout SDK.');
+          return;
+        }
+        const cashfree = window.Cashfree({
+          mode: action.environment === 'production' ? 'production' : 'sandbox',
+        });
+        const cfResult = await cashfree.checkout({
+          paymentSessionId: action.paymentSessionId,
+          returnUrl: action.returnUrl,
+          redirectTarget: '_modal',
+        });
+        if (cfResult?.error) {
+          setError(
+            cfResult.error.message ||
+              'Cashfree checkout could not be completed.',
+          );
+          return;
+        }
+        if (cfResult?.redirect) {
+          return;
+        }
+        await verifyGatewayPayment(
+          data.orderId,
+          'cashfree',
+          {
+            cf_order_id: action.orderId,
+            payment_session_id: action.paymentSessionId,
+            ...(cfResult?.paymentDetails || {}),
+          },
+          'Cashfree payment verification failed.',
+        );
       }
     } finally {
       setSubmitting(false);

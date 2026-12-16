@@ -62,9 +62,13 @@ export class AuthController {
   async register(
     @Body(new ZodValidationPipe(RegisterSchema))
     payload: z.infer<typeof RegisterSchema>,
+    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const result = await this.authService.register(payload);
+    const result = await this.authService.register(
+      payload,
+      this.extractTrustedHostHeader(req),
+    );
     res.cookie('access_token', result.access_token, {
       httpOnly: true,
       sameSite: 'lax',

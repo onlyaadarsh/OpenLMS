@@ -7,6 +7,8 @@ import { WinstonModule } from 'nest-winston';
 import cookieParser from 'cookie-parser';
 import { RequestIdMiddleware } from './middleware/requestId.middleware';
 import { HttpLoggingInterceptor } from './interceptors/logging.interceptor';
+import { createCorsOriginValidator } from './modules/common/utils/request-origin';
+import { TenantService } from './modules/tenant/tenant.service';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
@@ -14,6 +16,11 @@ async function bootstrap() {
     logger: WinstonModule.createLogger({ instance: logger }),
     snapshot: true,
   });
+
+  app
+    .getHttpAdapter()
+    .getInstance()
+    .set('trust proxy', 'loopback, linklocal, uniquelocal');
 
   const config = new DocumentBuilder()
     .setTitle('OpenLMS API')
@@ -25,8 +32,16 @@ async function bootstrap() {
   const document = SwaggerModule.createDocument(app, config);
   SwaggerModule.setup('api', app, document);
 
+  const tenantService = app.get(TenantService);
   app.enableCors({
-    origin: process.env.CLIENT_HOMEPAGE || 'http://localhost:3000',
+    origin: createCorsOriginValidator({
+      clientHomepage: process.env.CLIENT_HOMEPAGE,
+      corsOrigins: process.env.CORS_ORIGINS,
+      baseDomain: process.env.PLATFORM_BASE_DOMAIN,
+      nodeEnv: process.env.NODE_ENV,
+      isVerifiedHost: async (hostname) =>
+        Boolean(await tenantService.resolveByHost(hostname)),
+    }),
     credentials: true,
   });
   app.setGlobalPrefix('api');

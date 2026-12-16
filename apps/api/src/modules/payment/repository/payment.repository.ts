@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { OrderState } from '@openlms/types';
@@ -10,7 +10,9 @@ import {
 } from '../schemas/payment-gateway-config.schema';
 
 @Injectable()
-export class PaymentRepository {
+export class PaymentRepository implements OnModuleInit {
+  private readonly logger = new Logger(PaymentRepository.name);
+
   constructor(
     @InjectModel(PaymentGatewayConfig.name)
     private readonly configModel: Model<PaymentGatewayConfigDocument>,
@@ -19,6 +21,37 @@ export class PaymentRepository {
     @InjectModel(Coupon.name)
     private readonly couponModel: Model<CouponDocument>,
   ) {}
+
+  async onModuleInit(): Promise<void> {
+    await this.ensureIdempotencyPartialIndex();
+  }
+
+  async ensureIdempotencyPartialIndex(): Promise<void> {
+    try {
+      const indexes = await this.orderModel?.collection?.indexes?.();
+      if (!Array.isArray(indexes)) return;
+
+      const legacyIndex = indexes.find(
+        (idx) =>
+          idx.name === 'tenant_id_1_provider_1_idempotency_key_1' &&
+          !idx.partialFilterExpression,
+      );
+      if (!legacyIndex) return;
+
+      await this.orderModel.collection.dropIndex(
+        'tenant_id_1_provider_1_idempotency_key_1',
+      );
+      await this.orderModel.syncIndexes();
+      this.logger.log(
+        'Migrated orders idempotency index from legacy sparse index to partialFilterExpression',
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (!/NamespaceNotFound|ns does not exist/i.test(message)) {
+        this.logger.warn(`Skipped automatic orders index sync: ${message}`);
+      }
+    }
+  }
 
   async findConfigByTenant(tenantId: string) {
     return this.configModel

@@ -124,10 +124,17 @@ describe('@openlms/types contracts', () => {
           enabled: true,
           supportedCurrencies: ['INR'],
         },
+        {
+          provider: PaymentProviderId.CASHFREE,
+          displayLabel: 'Cashfree Payments',
+          enabled: true,
+          supportedCurrencies: ['INR', 'USD'],
+        },
       ],
     });
 
-    expect(config.gateways).toHaveLength(2);
+    expect(config.gateways).toHaveLength(3);
+    expect(PaymentProviderId.CASHFREE).toBe('cashfree');
     expect(config.gateways[0].protocolConfig?.signatureAlgorithm).toBe(
       EpaySignatureAlgorithm.HMAC_SHA256,
     );
