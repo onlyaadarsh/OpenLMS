@@ -77,6 +77,57 @@ export class CacheService implements OnModuleInit, OnModuleDestroy {
     return `${this.keyPrefix}${key}`;
   }
 
+  isRedisReady(): boolean {
+    return Boolean(this.redis && this.redisReady);
+  }
+
+  async subscribe(
+    channel: string,
+    onMessage: (rawMessage: string) => void,
+  ): Promise<(() => Promise<void>) | null> {
+    if (!this.redis || !this.redisReady) {
+      return null;
+    }
+
+    const fullChannel = this.namespacedKey(channel);
+    const subscriber = this.redis.duplicate({
+      lazyConnect: true,
+      enableOfflineQueue: true,
+    });
+    subscriber.on('error', (err) => {
+      this.logger.warn(
+        `Redis subscriber error on ${channel}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    });
+
+    const handleMessage = (ch: string, msg: string) => {
+      if (ch === fullChannel) {
+        onMessage(msg);
+      }
+    };
+    subscriber.on('message', handleMessage);
+
+    try {
+      if (subscriber.status !== 'ready') {
+        await subscriber.connect();
+      }
+      await subscriber.subscribe(fullChannel);
+    } catch (err) {
+      this.logger.warn(
+        `Redis SUBSCRIBE failed on ${channel}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      subscriber.off('message', handleMessage);
+      await subscriber.quit().catch(() => undefined);
+      return null;
+    }
+
+    return async () => {
+      subscriber.off('message', handleMessage);
+      await subscriber.unsubscribe(fullChannel).catch(() => undefined);
+      await subscriber.quit().catch(() => undefined);
+    };
+  }
+
   async get<T>(key: string): Promise<T | null> {
     const fullKey = this.namespacedKey(key);
 

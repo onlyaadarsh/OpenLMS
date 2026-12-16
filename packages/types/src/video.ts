@@ -123,3 +123,30 @@ export interface VideoTranscodeJobPayload {
   sourceKey: string;
   version: number;
 }
+
+export interface VideoTranscodeLiveProgress {
+  videoId: string;
+  tenantId: string;
+  processingVersion: number;
+  status: VideoProcessingStatus;
+  progressPercent: number;
+  processingStage?: string;
+  durationSeconds?: number;
+  width?: number;
+  height?: number;
+  fps?: number;
+  hasAudio?: boolean;
+  errorMessage?: string;
+  updatedAt: string;
+}
+
+export function buildVideoProgressCacheKey(
+  tenantId: string,
+  videoId: string,
+): string {
+  return `video:progress:${tenantId}:${videoId}`;
+}
+
+export function buildVideoProgressChannel(tenantId: string): string {
+  return `video:progress:events:${tenantId}`;
+}

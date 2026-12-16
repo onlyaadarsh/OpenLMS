@@ -134,6 +134,30 @@ export class HlsDeliveryService {
     return payload;
   }
 
+  async getCachedSignedDownloadUrl(
+    key: string,
+    cacheTtlSeconds = 1800,
+    urlExpiresInSeconds = 3600,
+  ): Promise<string> {
+    const cacheKey = `video:signed-url:${Buffer.from(key, 'utf8').toString('base64url')}`;
+    const resolved = await this.cacheService.getOrSet<string>(
+      cacheKey,
+      cacheTtlSeconds,
+      () =>
+        this.storage.getSignedDownloadUrl({
+          key,
+          expiresInSeconds: urlExpiresInSeconds,
+        }),
+    );
+    return (
+      resolved ??
+      this.storage.getSignedDownloadUrl({
+        key,
+        expiresInSeconds: urlExpiresInSeconds,
+      })
+    );
+  }
+
   async buildPlaybackDescriptor(params: {
     tenantId: string;
     video: Record<string, any>;
@@ -148,10 +172,9 @@ export class HlsDeliveryService {
     };
 
     if (params.video.poster_key) {
-      descriptor.posterSignedUrl = await this.storage.getSignedDownloadUrl({
-        key: params.video.poster_key,
-        expiresInSeconds: 3600,
-      });
+      descriptor.posterSignedUrl = await this.getCachedSignedDownloadUrl(
+        params.video.poster_key,
+      );
     }
 
     if (status !== VideoProcessingStatus.READY || !params.video.hls_master_key) {
@@ -176,10 +199,9 @@ export class HlsDeliveryService {
     }
 
     if (params.video.thumbnail_vtt_key) {
-      descriptor.thumbnailVttUrl = await this.storage.getSignedDownloadUrl({
-        key: params.video.thumbnail_vtt_key,
-        expiresInSeconds: 3600,
-      });
+      descriptor.thumbnailVttUrl = await this.getCachedSignedDownloadUrl(
+        params.video.thumbnail_vtt_key,
+      );
     }
 
     if (Array.isArray(params.video.captions) && params.video.captions.length > 0) {

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
@@ -19,7 +19,11 @@ import {
   buildTenantClientHeaders,
   withBasePath,
 } from '@/lib/client/tenant-client';
-import { getPostAuthRedirectPath } from '@/lib/client/auth-session';
+import {
+  canAccessStudio,
+  getPostAuthRedirectPath,
+  sanitizeInternalRedirectPath,
+} from '@/lib/client/auth-session';
 
 export function TenantAuthForm({ mode }: { mode: 'login' | 'register' }) {
   const router = useRouter();
@@ -31,6 +35,19 @@ export function TenantAuthForm({ mode }: { mode: 'login' | 'register' }) {
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (mode !== 'login' || typeof window === 'undefined') return;
+    const reason = new URLSearchParams(window.location.search).get('reason');
+    if (reason === 'unauthorized') {
+      setAuthNotice(
+        'Studio access is restricted. Sign in with an authorized Admin, Instructor, or Reviewer account.',
+      );
+    } else if (reason === 'session_expired') {
+      setAuthNotice('Your session expired. Please sign in again.');
+    }
+  }, [mode]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -62,9 +79,24 @@ export function TenantAuthForm({ mode }: { mode: 'login' | 'register' }) {
       }
 
       const freshActor = await refreshActor();
-      const destination = freshActor
+      const rawNext =
+        typeof window !== 'undefined'
+          ? new URLSearchParams(window.location.search).get('next')
+          : null;
+      const safeNext = sanitizeInternalRedirectPath(rawNext);
+      const isStudioAllowed = freshActor
+        ? canAccessStudio(freshActor)
+        : getPostAuthRedirectPath(data.roles, data.user?.isSuperAdmin) ===
+          '/studio';
+
+      const defaultDest = freshActor
         ? getPostAuthRedirectPath(freshActor.roles, freshActor.isSuperAdmin)
         : getPostAuthRedirectPath(data.roles, data.user?.isSuperAdmin);
+
+      const destination =
+        safeNext && (!safeNext.startsWith('/studio') || isStudioAllowed)
+          ? safeNext
+          : defaultDest;
 
       router.push(withBasePath(basePath, destination));
       router.refresh();
@@ -101,6 +133,11 @@ export function TenantAuthForm({ mode }: { mode: 'login' | 'register' }) {
 
         <form onSubmit={handleSubmit}>
           <CardContent className="space-y-4">
+            {authNotice ? (
+              <p className="rounded-lg border border-border bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+                {authNotice}
+              </p>
+            ) : null}
             {mode === 'register' ? (
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-1.5">

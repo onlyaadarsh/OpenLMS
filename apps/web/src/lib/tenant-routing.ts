@@ -78,3 +78,63 @@ export function resolveTenantRouting(params: {
     basePath: '',
   };
 }
+
+export function extractTenantSubPath(
+  decision: TenantRoutingDecision,
+  originalPathname: string,
+): string {
+  const effectivePath =
+    decision.kind === 'rewrite' && decision.pathname
+      ? decision.pathname
+      : originalPathname;
+  if (effectivePath.startsWith('/sites/')) {
+    const rest = effectivePath.slice('/sites/'.length);
+    const slashIdx = rest.indexOf('/');
+    return slashIdx === -1 ? '/' : rest.slice(slashIdx) || '/';
+  }
+  return originalPathname || '/';
+}
+
+export function isProtectedStudioPath(
+  decision: TenantRoutingDecision,
+  originalPathname: string,
+): boolean {
+  const subPath = extractTenantSubPath(decision, originalPathname);
+  return subPath === '/studio' || subPath.startsWith('/studio/');
+}
+
+export function hasUnexpiredJwtCookie(
+  token: string | undefined,
+  nowMs = Date.now(),
+): boolean {
+  if (!token) return false;
+  const parts = token.split('.');
+  if (parts.length !== 3 || !parts[1]) return false;
+  try {
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=');
+    const json = atob(padded);
+    const payload = JSON.parse(json) as { exp?: unknown };
+    if (typeof payload.exp === 'number' && payload.exp * 1000 <= nowMs) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function buildStudioLoginRedirectPath(params: {
+  basePath: string;
+  subPath: string;
+  search?: string;
+  reason?: 'unauthorized' | 'session_expired';
+}): string {
+  const nextTarget = `${params.subPath || '/studio'}${params.search || ''}`;
+  const prefix = params.basePath || '';
+  const query = new URLSearchParams({ next: nextTarget });
+  if (params.reason) {
+    query.set('reason', params.reason);
+  }
+  return `${prefix}/login?${query.toString()}`;
+}

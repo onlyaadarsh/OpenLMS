@@ -29,4 +29,52 @@ describe('CacheService (in-memory fallback)', () => {
     expect(second).toEqual({ brand: 'OpenLMS' });
     expect(loader).toHaveBeenCalledTimes(1);
   });
+
+  it('connects duplicated Redis subscriber before subscribing and forwards matching messages', async () => {
+    const handlers = new Map<string, (...args: any[]) => void>();
+    const subscriberMock: any = {
+      status: 'wait',
+      on: jest.fn((ev: string, fn: (...args: any[]) => void) => {
+        handlers.set(ev, fn);
+      }),
+      off: jest.fn(),
+      connect: jest.fn(async () => {
+        subscriberMock.status = 'ready';
+      }),
+      subscribe: jest.fn().mockResolvedValue(1),
+      unsubscribe: jest.fn().mockResolvedValue(1),
+      quit: jest.fn().mockResolvedValue('OK'),
+    };
+    const redisMock: any = {
+      duplicate: jest.fn().mockReturnValue(subscriberMock),
+    };
+
+    (cache as any).redis = redisMock;
+    (cache as any).redisReady = true;
+
+    const received: string[] = [];
+    const unsubscribe = await cache.subscribe('video:progress:events:t1', (msg) =>
+      received.push(msg),
+    );
+
+    expect(redisMock.duplicate).toHaveBeenCalledWith({
+      lazyConnect: true,
+      enableOfflineQueue: true,
+    });
+    expect(subscriberMock.connect).toHaveBeenCalledTimes(1);
+    expect(subscriberMock.subscribe).toHaveBeenCalledWith(
+      'openlms:video:progress:events:t1',
+    );
+    expect(unsubscribe).not.toBeNull();
+
+    handlers.get('message')?.('openlms:video:progress:events:t1', '{"pct":42}');
+    handlers.get('message')?.('openlms:other', '{"pct":99}');
+    expect(received).toEqual(['{"pct":42}']);
+
+    await unsubscribe?.();
+    expect(subscriberMock.unsubscribe).toHaveBeenCalledWith(
+      'openlms:video:progress:events:t1',
+    );
+    expect(subscriberMock.quit).toHaveBeenCalledTimes(1);
+  });
 });

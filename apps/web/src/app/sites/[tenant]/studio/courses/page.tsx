@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ExternalLink, Globe, Pencil, Plus, Search } from 'lucide-react';
+import { ExternalLink, EyeOff, Globe, Pencil, Plus, Search } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -11,6 +11,7 @@ import { StudioPageSkeleton } from '@/components/studio/StudioPageSkeleton';
 import { useTenantContext, useTenantCopy } from '@/components/tenant/TenantContext';
 import {
   buildTenantClientHeaders,
+  revalidateTenantStorefront,
   withBasePath,
 } from '@/lib/client/tenant-client';
 
@@ -62,13 +63,21 @@ export default function StudioCoursesListPage() {
       headers: buildTenantClientHeaders(tenant.slug),
     });
     if (res.ok) {
-      await fetch('/api/revalidate', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ slug: tenant.slug, host: tenant.host }),
-      }).catch(() => undefined);
+      await revalidateTenantStorefront(tenant.slug, tenant.host);
       setMessage(`Published "${title}" to your live catalog.`);
+      await loadCourses();
+    }
+  };
+
+  const handleUnpublish = async (courseId: string, title: string) => {
+    const res = await fetch(`/api/v1/courses/${courseId}/unpublish`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: buildTenantClientHeaders(tenant.slug),
+    });
+    if (res.ok) {
+      await revalidateTenantStorefront(tenant.slug, tenant.host);
+      setMessage(`Moved "${title}" to private draft (hidden from catalog).`);
       await loadCourses();
     }
   };
@@ -200,18 +209,29 @@ export default function StudioCoursesListPage() {
                               <Globe className="h-3.5 w-3.5" /> Publish
                             </Button>
                           ) : (
-                            <Button asChild size="sm" variant="ghost">
-                              <Link
-                                href={withBasePath(
-                                  basePath,
-                                  `/courses/${course.slug}`,
-                                )}
-                                target="_blank"
-                                rel="noreferrer"
+                            <>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() =>
+                                  handleUnpublish(course._id, course.title)
+                                }
                               >
-                                <ExternalLink className="h-3.5 w-3.5" />
-                              </Link>
-                            </Button>
+                                <EyeOff className="h-3.5 w-3.5" /> Make Private
+                              </Button>
+                              <Button asChild size="sm" variant="ghost">
+                                <Link
+                                  href={withBasePath(
+                                    basePath,
+                                    `/courses/${course.slug}`,
+                                  )}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                >
+                                  <ExternalLink className="h-3.5 w-3.5" />
+                                </Link>
+                              </Button>
+                            </>
                           )}
                         </div>
                       </td>

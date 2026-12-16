@@ -58,3 +58,9 @@ Thumbs.db
 !.vscode/tasks.json
 !.vscode/launch.json
 !.vscode/extensions.json
+
+.env.*.local
+
+# ignore the apps/api .env.development
+**/.env.development
+**/.env.development.local

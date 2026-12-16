@@ -5,7 +5,6 @@ import {
   AlertTriangle,
   Captions,
   Film,
-  Loader2,
   Play,
   RefreshCw,
   Search,
@@ -37,12 +36,14 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { HlsVideoPlayer } from '@/components/player/HlsVideoPlayer';
+import { VideoPosterThumbnail } from '@/components/studio/videos/VideoPosterThumbnail';
 import { StudioPageSkeleton } from '@/components/studio/StudioPageSkeleton';
 import { useTenantContext } from '@/components/tenant/TenantContext';
 import {
   buildTenantClientHeaders,
   extractApiErrorMessage,
 } from '@/lib/client/tenant-client';
+import { useVideoProgressSync } from '@/lib/client/video-progress';
 import {
   formatByteSize,
   formatDurationClock,
@@ -101,15 +102,12 @@ export default function StudioVideoLibraryPage() {
     void loadVideos(false);
   }, [loadVideos]);
 
-  // Poll every 3 seconds while background transcode jobs are running
-  useEffect(() => {
-    const hasActive = videos.some((v) => isVideoProcessingActive(v.status));
-    if (!hasActive) return;
-    const timer = setInterval(() => {
-      void loadVideos(true);
-    }, 3000);
-    return () => clearInterval(timer);
-  }, [videos, loadVideos]);
+  // Keep active transcoding progress synced via SSE (with visibility-aware fallback)
+  useVideoProgressSync({
+    tenantSlug: tenant.slug,
+    videos,
+    setVideos,
+  });
 
   const handleUploadFile = async (file: File) => {
     setError(null);
@@ -397,22 +395,11 @@ export default function StudioVideoLibraryPage() {
                   className="flex flex-col gap-4 rounded-xl border border-border p-4 sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div className="flex min-w-0 items-start gap-4">
-                    {v.posterUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={v.posterUrl}
-                        alt={v.title}
-                        className="h-16 w-28 shrink-0 rounded-md border border-border object-cover"
-                      />
-                    ) : (
-                      <div className="flex h-16 w-28 shrink-0 items-center justify-center rounded-md border border-border bg-muted">
-                        {active ? (
-                          <Loader2 className="h-5 w-5 animate-spin text-primary" />
-                        ) : (
-                          <Film className="h-5 w-5 text-muted-foreground" />
-                        )}
-                      </div>
-                    )}
+                    <VideoPosterThumbnail
+                      posterUrl={v.posterUrl}
+                      title={v.title}
+                      active={active}
+                    />
 
                     <div className="min-w-0 space-y-1.5">
                       <div className="flex flex-wrap items-center gap-2">

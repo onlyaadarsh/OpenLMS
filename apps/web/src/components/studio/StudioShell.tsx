@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense, useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -13,7 +13,6 @@ import {
   Globe,
   GraduationCap,
   LayoutDashboard,
-  Lock,
   LogOut,
   Mail,
   Menu,
@@ -100,7 +99,26 @@ export function StudioShell({ children }: { children: React.ReactNode }) {
     router.push(withBasePath(basePath, '/login'));
   };
 
-  if (actorLoading) {
+  useEffect(() => {
+    if (actorLoading) return;
+    if (actor && isStudioAdmin) return;
+    const rawPath = pathname || '/studio';
+    const subPath =
+      basePath && rawPath.startsWith(basePath)
+        ? rawPath.slice(basePath.length) || '/studio'
+        : rawPath;
+    const search =
+      typeof window !== 'undefined' ? window.location.search : '';
+    const reason = actor && !isStudioAdmin ? '&reason=unauthorized' : '';
+    router.replace(
+      withBasePath(
+        basePath,
+        `/login?next=${encodeURIComponent(`${subPath}${search}`)}${reason}`,
+      ),
+    );
+  }, [actorLoading, actor, isStudioAdmin, basePath, pathname, router]);
+
+  if (actorLoading || !actor || !isStudioAdmin) {
     return (
       <div className="flex min-h-screen bg-muted/20 text-foreground">
         <aside className="hidden w-64 shrink-0 border-r border-border bg-card lg:sticky lg:top-0 lg:block lg:h-screen">
@@ -116,36 +134,6 @@ export function StudioShell({ children }: { children: React.ReactNode }) {
         <main className="flex-1 p-6 lg:p-8">
           <StudioPageSkeleton variant="dashboard" />
         </main>
-      </div>
-    );
-  }
-
-  if (!actor || !isStudioAdmin) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-muted/20 px-6">
-        <div className="w-full max-w-md space-y-4 rounded-xl border border-border bg-card p-8 text-center shadow-sm">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
-            <Lock className="h-6 w-6" />
-          </div>
-          <h1 className="font-heading text-xl font-bold text-foreground">
-            Admin Studio Access Required
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            {actor
-              ? 'Your current account is a learner account. Sign in with a Tenant Owner or Instructor account to manage courses and branding.'
-              : 'Sign in with your workspace administrator or instructor account to enter Studio.'}
-          </p>
-          <div className="flex flex-wrap justify-center gap-3 pt-2">
-            <Button asChild>
-              <Link href={withBasePath(basePath, '/login')}>Sign In</Link>
-            </Button>
-            <Button asChild variant="outline">
-              <Link href={withBasePath(basePath, '/courses')}>
-                Go to Academy Storefront
-              </Link>
-            </Button>
-          </div>
-        </div>
       </div>
     );
   }

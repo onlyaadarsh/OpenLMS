@@ -7,6 +7,7 @@ import {
   VideoProcessingStatus,
   type VideoRendition,
   type VideoTranscodeJobPayload,
+  type VideoTranscodeLiveProgress,
 } from '@openlms/types';
 import type { WorkerConfig } from '../config';
 import { WorkerVideoAssetModel } from '../db/video-asset.model';
@@ -19,6 +20,7 @@ import {
   generateVisualPreviews,
   probeMediaFile,
 } from '../ffmpeg/media-probe';
+import type { VideoProgressStore } from '../storage/redis-progress.store';
 import { WorkerStorage } from '../storage/worker-storage';
 
 export interface ActiveSubprocessTracker {
@@ -28,6 +30,7 @@ export interface ActiveSubprocessTracker {
 export function createVideoTranscodeProcessor(
   config: WorkerConfig,
   storage: WorkerStorage,
+  progressStore?: VideoProgressStore,
 ) {
   const activeProcesses = new Set<ReturnType<typeof spawn>>();
 
@@ -131,7 +134,7 @@ export function createVideoTranscodeProcessor(
     );
     const hlsOutputDir = path.join(workDir, 'hls');
 
-    const safeUpdate = async (fields: Record<string, any>) => {
+    const safeDbUpdate = async (fields: Record<string, any>) => {
       await WorkerVideoAssetModel.findOneAndUpdate(
         {
           _id: videoId,
@@ -143,16 +146,77 @@ export function createVideoTranscodeProcessor(
       );
     };
 
+    const liveState: VideoTranscodeLiveProgress = {
+      videoId,
+      tenantId,
+      processingVersion: version,
+      status: currentDoc.status,
+      progressPercent: Number(currentDoc.progress_percent || 0),
+      processingStage: currentDoc.processing_stage,
+      durationSeconds: currentDoc.duration_seconds,
+      width: currentDoc.width,
+      height: currentDoc.height,
+      fps: currentDoc.fps,
+      hasAudio: currentDoc.has_audio,
+      updatedAt: new Date().toISOString(),
+    };
+
+    const reportLiveProgress = async (
+      patch: Partial<
+        Pick<
+          VideoTranscodeLiveProgress,
+          | 'status'
+          | 'progressPercent'
+          | 'processingStage'
+          | 'durationSeconds'
+          | 'width'
+          | 'height'
+          | 'fps'
+          | 'hasAudio'
+          | 'errorMessage'
+        >
+      >,
+    ) => {
+      Object.assign(liveState, patch, {
+        updatedAt: new Date().toISOString(),
+      });
+      await job.updateProgress(liveState.progressPercent).catch(() => {});
+
+      if (progressStore) {
+        await progressStore.setProgress({ ...liveState });
+        return;
+      }
+
+      await safeDbUpdate({
+        ...(patch.status !== undefined ? { status: patch.status } : {}),
+        ...(patch.progressPercent !== undefined
+          ? { progress_percent: patch.progressPercent }
+          : {}),
+        ...(patch.processingStage !== undefined
+          ? { processing_stage: patch.processingStage }
+          : {}),
+        ...(patch.durationSeconds !== undefined
+          ? { duration_seconds: patch.durationSeconds }
+          : {}),
+        ...(patch.width !== undefined ? { width: patch.width } : {}),
+        ...(patch.height !== undefined ? { height: patch.height } : {}),
+        ...(patch.fps !== undefined ? { fps: patch.fps } : {}),
+        ...(patch.hasAudio !== undefined ? { has_audio: patch.hasAudio } : {}),
+        ...(patch.errorMessage !== undefined
+          ? { error_message: patch.errorMessage }
+          : {}),
+      });
+    };
+
     try {
       await fs.ensureDir(hlsOutputDir);
 
-      await safeUpdate({
+      await reportLiveProgress({
         status: VideoProcessingStatus.VALIDATING,
-        progress_percent: 5,
-        processing_stage: 'Downloading and inspecting source video',
-        error_message: undefined,
+        progressPercent: 5,
+        processingStage: 'Downloading and inspecting source video',
+        errorMessage: undefined,
       });
-      await job.updateProgress(5);
 
       await storage.downloadToFile(sourceKey, inputPath);
 
@@ -164,17 +228,16 @@ export function createVideoTranscodeProcessor(
       const displayDims = getDisplayDimensions(probe);
       const ladder = selectAbrLadder(probe);
 
-      await safeUpdate({
+      await reportLiveProgress({
         status: VideoProcessingStatus.TRANSCODING,
-        progress_percent: 15,
-        processing_stage: `Transcoding ${ladder.map((r) => r.name).join(' / ')} adaptive streams`,
-        duration_seconds: Math.round(probe.durationSeconds),
+        progressPercent: 15,
+        processingStage: `Transcoding ${ladder.map((r) => r.name).join(' / ')} adaptive streams`,
+        durationSeconds: Math.round(probe.durationSeconds),
         width: displayDims.width,
         height: displayDims.height,
         fps: probe.fps,
-        has_audio: probe.hasAudio,
+        hasAudio: probe.hasAudio,
       });
-      await job.updateProgress(15);
 
       const { args, renditionsMeta } = buildFfmpegHlsArgs({
         inputPath,
@@ -197,21 +260,19 @@ export function createVideoTranscodeProcessor(
           if (pct - lastReportedPct >= 5 || now - lastReportAt >= 3000) {
             lastReportedPct = pct;
             lastReportAt = now;
-            void job.updateProgress(pct);
-            void safeUpdate({
-              progress_percent: pct,
-              processing_stage: `Encoding HLS bitrates (${pct}%)`,
+            void reportLiveProgress({
+              progressPercent: pct,
+              processingStage: `Encoding HLS bitrates (${pct}%)`,
             });
           }
         },
       });
 
-      await safeUpdate({
+      await reportLiveProgress({
         status: VideoProcessingStatus.PACKAGING,
-        progress_percent: 85,
-        processing_stage: 'Generating poster thumbnails and uploading HLS segments',
+        progressPercent: 85,
+        processingStage: 'Generating poster thumbnails and uploading HLS segments',
       });
-      await job.updateProgress(85);
 
       const previews = await generateVisualPreviews({
         inputPath,
@@ -237,7 +298,7 @@ export function createVideoTranscodeProcessor(
         fileSizeBytes: dirByteSizes.get(`v${idx}`) || 0,
       }));
 
-      await safeUpdate({
+      await safeDbUpdate({
         status: VideoProcessingStatus.READY,
         progress_percent: 100,
         processing_stage: 'Adaptive HLS stream ready',
@@ -249,10 +310,28 @@ export function createVideoTranscodeProcessor(
         ...(previews.storyboardPath
           ? { thumbnail_sprite_key: `${remotePrefix}/storyboard.jpg` }
           : {}),
+        ...(liveState.durationSeconds !== undefined
+          ? { duration_seconds: liveState.durationSeconds }
+          : {}),
+        ...(liveState.width !== undefined ? { width: liveState.width } : {}),
+        ...(liveState.height !== undefined ? { height: liveState.height } : {}),
+        ...(liveState.fps !== undefined ? { fps: liveState.fps } : {}),
+        ...(liveState.hasAudio !== undefined
+          ? { has_audio: liveState.hasAudio }
+          : {}),
         renditions,
         error_message: undefined,
       });
-      await job.updateProgress(100);
+      await job.updateProgress(100).catch(() => {});
+      await progressStore?.clearProgress(tenantId, videoId);
+      await progressStore?.publishTerminalEvent?.({
+        ...liveState,
+        status: VideoProcessingStatus.READY,
+        progressPercent: 100,
+        processingStage: 'Adaptive HLS stream ready',
+        errorMessage: undefined,
+        updatedAt: new Date().toISOString(),
+      });
 
       return {
         ready: true,
@@ -265,16 +344,36 @@ export function createVideoTranscodeProcessor(
       const isFinalAttempt =
         err instanceof UnrecoverableError ||
         job.attemptsMade + 1 >= (job.opts.attempts ?? 3);
+      const nextStatus = isFinalAttempt
+        ? VideoProcessingStatus.FAILED
+        : VideoProcessingStatus.QUEUED;
+      const nextStage = isFinalAttempt
+        ? 'Processing failed'
+        : 'Retrying after transient error';
+      const cleanError = message.slice(0, 1000);
 
-      await safeUpdate({
-        status: isFinalAttempt
-          ? VideoProcessingStatus.FAILED
-          : VideoProcessingStatus.QUEUED,
-        processing_stage: isFinalAttempt
-          ? 'Processing failed'
-          : 'Retrying after transient error',
-        error_message: message.slice(0, 1000),
+      await safeDbUpdate({
+        status: nextStatus,
+        processing_stage: nextStage,
+        error_message: cleanError,
+        ...(liveState.durationSeconds !== undefined
+          ? { duration_seconds: liveState.durationSeconds }
+          : {}),
+        ...(liveState.width !== undefined ? { width: liveState.width } : {}),
+        ...(liveState.height !== undefined ? { height: liveState.height } : {}),
+        ...(liveState.fps !== undefined ? { fps: liveState.fps } : {}),
+        ...(liveState.hasAudio !== undefined
+          ? { has_audio: liveState.hasAudio }
+          : {}),
       }).catch(() => {});
+      await progressStore?.clearProgress(tenantId, videoId);
+      await progressStore?.publishTerminalEvent?.({
+        ...liveState,
+        status: nextStatus,
+        processingStage: nextStage,
+        errorMessage: cleanError,
+        updatedAt: new Date().toISOString(),
+      });
 
       throw err;
     } finally {

@@ -866,7 +866,7 @@ export default function CoursePlayerPage() {
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-4">
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <CourseAiTutor
               courseId={String(detail.course._id)}
               courseTitle={String(detail.course.title || 'Course')}

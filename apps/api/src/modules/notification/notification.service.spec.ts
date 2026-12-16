@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 import { EmailTemplateType } from '@openlms/types';
 import { createDefaultThemeConfig } from '@openlms/theme';
 import { EmailDeliveryStatus } from './schemas/email-log.schema';
+import { NotificationRepository } from './repository/notification.repository';
 import { NotificationService } from './notification.service';
 import { buildBrandedTransactionalEmail } from './templates/transactional-email.builder';
 
@@ -112,5 +113,101 @@ describe('NotificationService & Branded Email Builder', () => {
         process.env.SMTP_HOST = oldHost;
       }
     }
+  });
+
+  it('embeds uploaded tenant logo as inline PNG CID attachment when sending via SMTP', async () => {
+    const repoMock: any = {
+      createLog: jest.fn(async (payload: any) => ({
+        _id: new Types.ObjectId(),
+        ...payload,
+      })),
+    };
+
+    const theme = createDefaultThemeConfig('TheCoder');
+    theme.branding.logoLightUrl = `/api/v1/storage/public?key=${encodeURIComponent(
+      `tenants/${tenantId}/brand/logo.png`,
+    )}`;
+
+    const themeServiceMock: any = {
+      getPublishedTheme: jest.fn(async () => ({
+        theme,
+        copy: {},
+      })),
+    };
+
+    const pngHeader = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const storageMock: any = {
+      getObjectBuffer: jest.fn(async () => pngHeader),
+    };
+
+    const sendMail = jest.fn(async (_mail: any) => ({ messageId: 'msg-1' }));
+    const service = new NotificationService(
+      repoMock,
+      themeServiceMock,
+      undefined,
+      storageMock,
+    );
+    (service as any).transporter = { sendMail };
+
+    const log: any = await service.sendWelcomeEmail(
+      tenantId,
+      'ada@example.com',
+      'Ada Lovelace',
+      'http://localhost:3000',
+    );
+
+    expect(storageMock.getObjectBuffer).toHaveBeenCalledWith(
+      `tenants/${tenantId}/brand/logo.png`,
+    );
+    expect(sendMail).toHaveBeenCalledTimes(1);
+    const mailArgs = sendMail.mock.calls[0][0];
+    expect(mailArgs.html).toContain('src="cid:openlms-brand-logo"');
+    expect(mailArgs.attachments).toHaveLength(1);
+    expect(mailArgs.attachments[0]).toMatchObject({
+      cid: 'openlms-brand-logo',
+      contentType: 'image/png',
+      contentDisposition: 'inline',
+    });
+    expect(log.preview_html).toContain(
+      `http://localhost:3000/api/v1/storage/public?key=tenants%2F${tenantId}%2Fbrand%2Flogo.png`,
+    );
+  });
+
+  it('paginates delivery audit logs directly in MongoDB via skip, limit, and countDocuments', async () => {
+    const lean = jest.fn().mockResolvedValue([{ _id: 'log-11' }]);
+    const select = jest.fn().mockReturnValue({ lean });
+    const limit = jest.fn().mockReturnValue({ select });
+    const skip = jest.fn().mockReturnValue({ limit });
+    const sort = jest.fn().mockReturnValue({ skip });
+    const find = jest.fn().mockReturnValue({ sort });
+    const countDocuments = jest.fn().mockResolvedValue(23);
+
+    const repo = new NotificationRepository({
+      find,
+      countDocuments,
+    } as any);
+
+    const result = await repo.listLogsByTenant(tenantId, {
+      page: 2,
+      limit: 10,
+    });
+
+    expect(find).toHaveBeenCalledWith({
+      tenant_id: new Types.ObjectId(tenantId),
+    });
+    expect(sort).toHaveBeenCalledWith({ createdAt: -1 });
+    expect(skip).toHaveBeenCalledWith(10);
+    expect(limit).toHaveBeenCalledWith(10);
+    expect(select).toHaveBeenCalledWith('-preview_html');
+    expect(countDocuments).toHaveBeenCalledWith({
+      tenant_id: new Types.ObjectId(tenantId),
+    });
+    expect(result).toEqual({
+      items: [{ _id: 'log-11' }],
+      total: 23,
+      page: 2,
+      limit: 10,
+      totalPages: 3,
+    });
   });
 });

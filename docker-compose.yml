@@ -34,6 +34,10 @@ services:
     environment:
       NODE_ENV: ${NODE_ENV:-production}
       PORT: ${PORT:-4000}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+      LOG_TO_FILE: ${LOG_TO_FILE:-false}
+      LOG_APP_NAME: ${LOG_APP_NAME:-openlms-api}
       CLIENT_HOMEPAGE: ${CLIENT_HOMEPAGE:-https://openlms.billionlogic.com}
       API_PUBLIC_URL: ${API_PUBLIC_URL:-}
       CORS_ORIGINS: ${CORS_ORIGINS:-}

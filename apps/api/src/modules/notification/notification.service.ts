@@ -1,14 +1,18 @@
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Types } from 'mongoose';
 import * as nodemailer from 'nodemailer';
+import sharp from 'sharp';
 import { EmailTemplateType, PreviewEmailInput } from '@openlms/types';
 import { createDefaultThemeConfig } from '@openlms/theme';
 import { normalizeOriginUrl } from 'src/modules/common/utils/request-origin';
+import { StorageAdapter } from 'src/modules/common/service/Storage/interface/StorageAdapter';
 import { ThemeService } from 'src/modules/theme/theme.service';
 import { NotificationRepository } from './repository/notification.repository';
 import { EmailDeliveryStatus } from './schemas/email-log.schema';
 import { buildBrandedTransactionalEmail } from './templates/transactional-email.builder';
+
+const BRAND_LOGO_CID = 'openlms-brand-logo';
 
 @Injectable()
 export class NotificationService {
@@ -19,6 +23,9 @@ export class NotificationService {
     private readonly notificationRepository: NotificationRepository,
     private readonly themeService: ThemeService,
     @Optional() private readonly configService?: ConfigService,
+    @Optional()
+    @Inject(StorageAdapter)
+    private readonly storageAdapter?: StorageAdapter,
   ) {
     const smtpHost =
       this.configService?.get<string>('SMTP_HOST') ?? process.env.SMTP_HOST;
@@ -76,6 +83,88 @@ export class NotificationService {
     });
   }
 
+  private extractBrandStorageKey(logoUrl?: string): string | null {
+    if (!logoUrl) return null;
+    try {
+      const parsed = new URL(logoUrl, 'http://localhost');
+      if (
+        !parsed.pathname.endsWith('/storage/public') &&
+        !parsed.pathname.endsWith('/storage/local/file')
+      ) {
+        return null;
+      }
+      const key = (parsed.searchParams.get('key') || '').trim().replace(/^\/+/, '');
+      if (!/^tenants\/[a-zA-Z0-9_-]+\/(brand|avatars)\/[^/]+$/.test(key)) {
+        return null;
+      }
+      return key;
+    } catch {
+      return null;
+    }
+  }
+
+  private async resolveInlineBrandAttachment(logoUrl?: string): Promise<{
+    filename: string;
+    content: Buffer;
+    contentType: string;
+    cid: string;
+    contentDisposition: 'inline';
+  } | null> {
+    if (!this.storageAdapter?.getObjectBuffer) return null;
+    const key = this.extractBrandStorageKey(logoUrl);
+    if (!key) return null;
+
+    try {
+      const raw = await this.storageAdapter.getObjectBuffer(key);
+      if (!raw || raw.length === 0) return null;
+
+      const header = raw.subarray(0, 12).toString('ascii');
+      if (header.startsWith('RIFF') && header.includes('WEBP')) {
+        try {
+          const png = await sharp(raw).png().toBuffer();
+          return {
+            filename: 'brand-logo.png',
+            content: png,
+            contentType: 'image/png',
+            cid: BRAND_LOGO_CID,
+            contentDisposition: 'inline',
+          };
+        } catch {
+          return {
+            filename: 'brand-logo.webp',
+            content: raw,
+            contentType: 'image/webp',
+            cid: BRAND_LOGO_CID,
+            contentDisposition: 'inline',
+          };
+        }
+      }
+
+      if (raw[0] === 0xff && raw[1] === 0xd8) {
+        return {
+          filename: 'brand-logo.jpg',
+          content: raw,
+          contentType: 'image/jpeg',
+          cid: BRAND_LOGO_CID,
+          contentDisposition: 'inline',
+        };
+      }
+
+      return {
+        filename: 'brand-logo.png',
+        content: raw,
+        contentType: 'image/png',
+        cid: BRAND_LOGO_CID,
+        contentDisposition: 'inline',
+      };
+    } catch (err) {
+      this.logger.warn(
+        `Could not inline brand logo (${key}) for email: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return null;
+    }
+  }
+
   async sendBrandedEmail(
     tenantId: string,
     toEmail: string,
@@ -86,18 +175,21 @@ export class NotificationService {
     },
   ) {
     const compiled = await this.themeService.getPublishedTheme(tenantId);
-    const rendered = buildBrandedTransactionalEmail({
-      type: input.type,
-      theme: compiled.theme,
-      copy: compiled.copy,
-      recipientName: input.recipientName,
-      courseTitle: input.courseTitle,
-      courseSlug: input.courseSlug,
-      amountLabel: input.amountLabel,
-      credentialId: input.credentialId,
-      resetUrl: input.resetUrl,
-      siteOrigin: input.siteOrigin || this.defaultSiteOrigin(),
-    });
+    const buildEmail = (logoSrcOverride?: string) =>
+      buildBrandedTransactionalEmail({
+        type: input.type,
+        theme: compiled.theme,
+        copy: compiled.copy,
+        recipientName: input.recipientName,
+        courseTitle: input.courseTitle,
+        courseSlug: input.courseSlug,
+        amountLabel: input.amountLabel,
+        credentialId: input.credentialId,
+        resetUrl: input.resetUrl,
+        siteOrigin: input.siteOrigin || this.defaultSiteOrigin(),
+        logoSrcOverride,
+      });
+    const rendered = buildEmail();
 
     const fromAddress =
       this.configService?.get<string>('SMTP_FROM') ??
@@ -121,13 +213,21 @@ export class NotificationService {
     }
 
     try {
+      const inlineLogo = await this.resolveInlineBrandAttachment(
+        compiled.theme.branding.logoLightUrl,
+      );
+      const outgoing = inlineLogo
+        ? buildEmail(`cid:${BRAND_LOGO_CID}`)
+        : rendered;
+
       const info = await this.transporter.sendMail({
         from: `${compiled.theme.branding.brandName} <${fromAddress}>`,
         to: toEmail,
         replyTo: compiled.theme.emailTheme?.replyToEmail,
-        subject: rendered.subject,
-        text: rendered.text,
-        html: rendered.html,
+        subject: outgoing.subject,
+        text: outgoing.text,
+        html: outgoing.html,
+        ...(inlineLogo ? { attachments: [inlineLogo] } : {}),
       });
 
       return this.notificationRepository.createLog({
@@ -268,7 +368,10 @@ export class NotificationService {
     }
   }
 
-  async listLogs(tenantId: string) {
-    return this.notificationRepository.listLogsByTenant(tenantId);
+  async listLogs(
+    tenantId: string,
+    params: { page?: number; limit?: number } = {},
+  ) {
+    return this.notificationRepository.listLogsByTenant(tenantId, params);
   }
 }

@@ -90,6 +90,11 @@ describe('CourseService', () => {
     await service.publishCourse(tenantId, String(courseId));
     await service.listPublicCatalog(tenantId, { category: 'Management' });
     expect(repoMock.findPublicCatalog).toHaveBeenCalledTimes(2);
+
+    const unpublished = await service.unpublishCourse(tenantId, String(courseId));
+    expect(unpublished.status).toBe(CoursePublishStatus.DRAFT);
+    await service.listPublicCatalog(tenantId, { category: 'Management' });
+    expect(repoMock.findPublicCatalog).toHaveBeenCalledTimes(3);
   });
 
   it('throws NotFoundException when public course slug does not exist', async () => {

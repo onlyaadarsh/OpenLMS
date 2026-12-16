@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { Mail, RefreshCw, Send } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Mail, RefreshCw, Send } from 'lucide-react';
 import { EmailTemplateType, type EmailThemeConfig } from '@openlms/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -32,6 +32,16 @@ interface EmailLogItem {
   createdAt: string;
 }
 
+interface PaginatedEmailLogs {
+  items: EmailLogItem[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+const LOGS_PAGE_SIZE = 10;
+
 export function EmailDesignerPanel({
   tenantSlug,
   emailTheme,
@@ -49,48 +59,79 @@ export function EmailDesignerPanel({
     html: string;
   } | null>(null);
   const [logs, setLogs] = useState<EmailLogItem[]>([]);
+  const [logsPage, setLogsPage] = useState(1);
+  const [logsTotal, setLogsTotal] = useState(0);
+  const [logsTotalPages, setLogsTotalPages] = useState(1);
+  const [loadingLogs, setLoadingLogs] = useState(false);
   const [testEmailTo, setTestEmailTo] = useState('');
   const [sendingTest, setSendingTest] = useState(false);
   const [testNotice, setTestNotice] = useState<string | null>(null);
 
-  const loadPreviewAndLogs = useCallback(async () => {
+  const loadPreview = useCallback(async () => {
     const headers = buildTenantClientHeaders(tenantSlug);
-    const [previewRes, logsRes] = await Promise.all([
-      fetch('/api/v1/notifications/preview', {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          ...headers,
-        },
-        body: JSON.stringify({
-          type: templateType,
-          recipientName: 'Ada Lovelace',
-          courseTitle: 'Executive Systems Architecture',
-          amountLabel: '$99.00',
-          credentialId: 'OLMS-DEMO-2026',
-        }),
+    const previewRes = await fetch('/api/v1/notifications/preview', {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        ...headers,
+      },
+      body: JSON.stringify({
+        type: templateType,
+        recipientName: 'Ada Lovelace',
+        courseTitle: 'Executive Systems Architecture',
+        amountLabel: '$99.00',
+        credentialId: 'OLMS-DEMO-2026',
       }),
-      fetch('/api/v1/notifications/logs', {
-        credentials: 'include',
-        headers,
-        cache: 'no-store',
-      }),
-    ]);
+    });
 
     if (previewRes.ok) {
       const data = await previewRes.json().catch(() => null);
       if (data?.html) setPreview(data);
     }
-    if (logsRes.ok) {
-      const data = await logsRes.json().catch(() => []);
-      setLogs(Array.isArray(data) ? data : []);
-    }
   }, [templateType, tenantSlug]);
 
+  const loadLogs = useCallback(
+    async (page = logsPage) => {
+      setLoadingLogs(true);
+      try {
+        const headers = buildTenantClientHeaders(tenantSlug);
+        const logsRes = await fetch(
+          `/api/v1/notifications/logs?page=${page}&limit=${LOGS_PAGE_SIZE}`,
+          {
+            credentials: 'include',
+            headers,
+            cache: 'no-store',
+          },
+        );
+        if (!logsRes.ok) return;
+        const data = (await logsRes.json().catch(() => null)) as
+          | PaginatedEmailLogs
+          | EmailLogItem[]
+          | null;
+        if (Array.isArray(data)) {
+          setLogs(data);
+          setLogsTotal(data.length);
+          setLogsTotalPages(1);
+        } else if (data && Array.isArray(data.items)) {
+          setLogs(data.items);
+          setLogsTotal(Number(data.total || 0));
+          setLogsTotalPages(Math.max(1, Number(data.totalPages || 1)));
+        }
+      } finally {
+        setLoadingLogs(false);
+      }
+    },
+    [logsPage, tenantSlug],
+  );
+
   useEffect(() => {
-    loadPreviewAndLogs();
-  }, [loadPreviewAndLogs]);
+    void loadPreview();
+  }, [loadPreview]);
+
+  useEffect(() => {
+    void loadLogs(logsPage);
+  }, [loadLogs, logsPage]);
 
   const handleSendTest = async () => {
     setSendingTest(true);
@@ -117,7 +158,11 @@ export function EmailDesignerPanel({
         setTestNotice(
           `Logged test "${templateType}" email (status: ${data.status}).`,
         );
-        await loadPreviewAndLogs();
+        if (logsPage !== 1) {
+          setLogsPage(1);
+        } else {
+          await loadLogs(1);
+        }
       } else {
         setTestNotice(data.message || 'Unable to send test email.');
       }
@@ -251,7 +296,10 @@ export function EmailDesignerPanel({
                 type="button"
                 size="icon"
                 variant="outline"
-                onClick={loadPreviewAndLogs}
+                onClick={() => {
+                  void loadPreview();
+                  void loadLogs(logsPage);
+                }}
                 title="Refresh preview"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
@@ -274,16 +322,26 @@ export function EmailDesignerPanel({
       </div>
 
       <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Recent Delivery Audit Logs</CardTitle>
-          <CardDescription>
-            Tracks SMTP deliveries and simulated local dev dispatches.
-          </CardDescription>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+          <div>
+            <CardTitle className="text-base">Recent Delivery Audit Logs</CardTitle>
+            <CardDescription>
+              Tracks SMTP deliveries and simulated local dev dispatches.
+            </CardDescription>
+          </div>
+          {logsTotal > 0 ? (
+            <span className="text-xs text-muted-foreground">
+              Showing {(logsPage - 1) * LOGS_PAGE_SIZE + 1}–
+              {Math.min(logsPage * LOGS_PAGE_SIZE, logsTotal)} of {logsTotal}
+            </span>
+          ) : null}
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-4">
           {logs.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              No transactional emails recorded yet.
+              {loadingLogs
+                ? 'Loading delivery audit logs...'
+                : 'No transactional emails recorded yet.'}
             </p>
           ) : (
             <div className="space-y-2">
@@ -292,19 +350,65 @@ export function EmailDesignerPanel({
                   key={log._id}
                   className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3.5 py-2.5 text-xs"
                 >
-                  <div>
-                    <p className="font-medium text-foreground">{log.subject}</p>
-                    <p className="text-muted-foreground">
+                  <div className="min-w-0">
+                    <p className="truncate font-medium text-foreground">
+                      {log.subject}
+                    </p>
+                    <p className="truncate text-muted-foreground">
                       To: {log.recipient_email} · {log.template_type}
+                      {log.createdAt
+                        ? ` · ${new Date(log.createdAt).toLocaleString()}`
+                        : ''}
                     </p>
                   </div>
-                  <Badge variant="secondary" className="uppercase">
+                  <Badge
+                    variant={
+                      log.status === 'sent'
+                        ? 'default'
+                        : log.status === 'failed'
+                          ? 'outline'
+                          : 'secondary'
+                    }
+                    className="shrink-0 uppercase"
+                  >
                     {log.status}
                   </Badge>
                 </div>
               ))}
             </div>
           )}
+
+          {logsTotalPages > 1 ? (
+            <div className="flex items-center justify-between border-t border-border pt-3">
+              <p className="text-xs text-muted-foreground">
+                Page {logsPage} of {logsTotalPages}
+              </p>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={loadingLogs || logsPage <= 1}
+                  onClick={() => setLogsPage((p) => Math.max(1, p - 1))}
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  Previous
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={loadingLogs || logsPage >= logsTotalPages}
+                  onClick={() =>
+                    setLogsPage((p) => Math.min(logsTotalPages, p + 1))
+                  }
+                >
+                  Next
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            </div>
+          ) : null}
         </CardContent>
       </Card>
     </div>

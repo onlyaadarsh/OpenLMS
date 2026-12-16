@@ -30,6 +30,7 @@ function hydrateEnvFromApiEnvFile(): void {
   for (const filePath of candidates) {
     if (!fs.existsSync(filePath)) continue;
     const raw = fs.readFileSync(filePath, 'utf8');
+    const preexistingKeys = new Set(Object.keys(process.env));
     for (const line of raw.split(/\r?\n/)) {
       const trimmed = line.trim();
       if (!trimmed || trimmed.startsWith('#')) continue;
@@ -40,7 +41,7 @@ function hydrateEnvFromApiEnvFile(): void {
         .slice(eqIdx + 1)
         .trim()
         .replace(/^['"]|['"]$/g, '');
-      if (key && process.env[key] === undefined) {
+      if (key && !preexistingKeys.has(key)) {
         process.env[key] = val;
       }
     }
@@ -72,7 +73,9 @@ export function loadWorkerConfig(): WorkerConfig {
     `mongodb://127.0.0.1:27017/${dbName}?directConnection=true`;
   const rawStorage = (
     process.env.STORAGE_PROVIDER || 'local'
-  ).toLowerCase();
+  )
+    .trim()
+    .toLowerCase();
   const storageProvider =
     rawStorage === 's3' || rawStorage === 'r2' ? rawStorage : 'local';
 
@@ -84,9 +87,9 @@ export function loadWorkerConfig(): WorkerConfig {
     localUploadPath: resolveLocalUploadPath(
       process.env.LOCAL_UPLOAD_PATH || 'uploads',
     ),
-    awsRegion: process.env.AWS_REGION || 'auto',
-    awsBucketName: process.env.AWS_BUCKET_NAME || '',
-    s3Endpoint: process.env.S3_ENDPOINT || undefined,
+    awsRegion: (process.env.AWS_REGION || 'auto').trim(),
+    awsBucketName: (process.env.AWS_BUCKET_NAME || '').trim(),
+    s3Endpoint: process.env.S3_ENDPOINT?.trim() || undefined,
     concurrency: Math.max(1, Number(process.env.WORKER_CONCURRENCY || 1)),
     ffmpegThreads: Math.max(0, Number(process.env.FFMPEG_THREADS || 2)),
     ffmpegBin: process.env.FFMPEG_BIN || 'ffmpeg',

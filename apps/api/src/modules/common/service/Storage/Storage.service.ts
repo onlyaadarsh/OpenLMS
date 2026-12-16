@@ -190,6 +190,10 @@ export class LocalStorageService implements StorageAdapter {
     return { sizeBytes: stat.size };
   }
 
+  async getObjectBuffer(key: string): Promise<Buffer> {
+    return this.readLocalFile(key);
+  }
+
   async getObjectText(key: string): Promise<string> {
     const data = await this.readLocalFile(key);
     return data.toString('utf8');
@@ -403,17 +407,38 @@ export class S3StorageService implements StorageAdapter {
   private readonly bucket: string;
 
   constructor(private readonly configService: ConfigService) {
-    const endpoint = this.configService.get<string>('S3_ENDPOINT');
-    this.bucket =
+    const endpoint = this.configService.get<string>('S3_ENDPOINT')?.trim();
+    const accessKeyId = (
+      this.configService.get<string>('AWS.AWS_ACCESS_KEY_ID') ||
+      this.configService.get<string>('AWS_ACCESS_KEY_ID')
+    )?.trim();
+    const secretAccessKey = (
+      this.configService.get<string>('AWS.AWS_SECRET_ACCESS_KEY') ||
+      this.configService.get<string>('AWS_SECRET_ACCESS_KEY')
+    )?.trim();
+
+    this.bucket = (
       this.configService.get<string>('AWS.AWS_BUCKET_NAME') ||
       this.configService.get<string>('AWS_BUCKET_NAME') ||
-      '';
+      ''
+    ).trim();
     this.s3 = new S3Client({
-      region:
+      region: (
         this.configService.get<string>('AWS.AWS_REGION') ||
         this.configService.get<string>('AWS_REGION') ||
-        'auto',
-      ...(endpoint ? { endpoint, forcePathStyle: true } : {}),
+        'auto'
+      ).trim(),
+      ...(accessKeyId && secretAccessKey
+        ? { credentials: { accessKeyId, secretAccessKey } }
+        : {}),
+      ...(endpoint
+        ? {
+            endpoint,
+            forcePathStyle: true,
+            requestChecksumCalculation: 'WHEN_REQUIRED',
+            responseChecksumValidation: 'WHEN_REQUIRED',
+          }
+        : {}),
     });
   }
 
@@ -455,6 +480,21 @@ export class S3StorageService implements StorageAdapter {
     return getSignedUrl(this.s3, command, {
       expiresIn: params.expiresInSeconds ?? 900,
     });
+  }
+
+  async getObjectBuffer(key: string): Promise<Buffer> {
+    const safeKey = normalizeStorageKey(key);
+    const res = await this.s3.send(
+      new GetObjectCommand({
+        Bucket: this.bucket,
+        Key: safeKey,
+      }),
+    );
+    if (!res.Body) {
+      throw new NotFoundException('Asset object body empty');
+    }
+    const bytes = await res.Body.transformToByteArray();
+    return Buffer.from(bytes);
   }
 
   async getObjectText(key: string): Promise<string> {

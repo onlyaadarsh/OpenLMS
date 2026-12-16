@@ -24,6 +24,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { CourseCoverField } from '@/components/studio/courses/CourseCoverField';
 import { useTenantContext, useTenantCopy } from '@/components/tenant/TenantContext';
 import {
   buildTenantClientHeaders,
@@ -47,10 +48,14 @@ export default function StudioCreateCoursePage() {
   const [title, setTitle] = useState('');
   const [subtitle, setSubtitle] = useState('');
   const [category, setCategory] = useState('Management & Leadership');
+  const [level, setLevel] = useState('all_levels');
+  const [language, setLanguage] = useState('en');
+  const [tagsInput, setTagsInput] = useState('');
   const [accessType, setAccessType] = useState<CourseAccessType>(
     CourseAccessType.FREE,
   );
   const [price, setPrice] = useState('0');
+  const [thumbnailUrl, setThumbnailUrl] = useState('');
   const [description, setDescription] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -69,6 +74,11 @@ export default function StudioCreateCoursePage() {
 
     setSaving(true);
     try {
+      const tags = tagsInput
+        .split(',')
+        .map((tag) => tag.trim())
+        .filter(Boolean)
+        .slice(0, 15);
       const res = await fetch('/api/v1/courses', {
         method: 'POST',
         credentials: 'include',
@@ -80,10 +90,14 @@ export default function StudioCreateCoursePage() {
           title,
           subtitle: subtitle || undefined,
           category,
+          level,
+          language: language.trim().toLowerCase() || 'en',
+          tags,
           description,
           accessType,
           price: accessType === CourseAccessType.PAID ? numericPrice : 0,
           currency: tenant.settings.defaultCurrency || 'USD',
+          thumbnailUrl: thumbnailUrl.trim() || undefined,
         }),
       });
 
@@ -206,8 +220,51 @@ export default function StudioCreateCoursePage() {
               </div>
             ) : null}
 
+            <div className="grid gap-4 sm:grid-cols-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="level">Level</Label>
+                <Select value={level} onValueChange={setLevel}>
+                  <SelectTrigger id="level">
+                    <SelectValue placeholder="Choose level" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all_levels">All Levels</SelectItem>
+                    <SelectItem value="beginner">Beginner</SelectItem>
+                    <SelectItem value="intermediate">Intermediate</SelectItem>
+                    <SelectItem value="advanced">Advanced</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="language">Language</Label>
+                <Input
+                  id="language"
+                  value={language}
+                  onChange={(e) => setLanguage(e.target.value)}
+                  placeholder="en"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="tags">Tags (comma-separated)</Label>
+                <Input
+                  id="tags"
+                  value={tagsInput}
+                  onChange={(e) => setTagsInput(e.target.value)}
+                  placeholder="Node.js, Backend, API"
+                />
+              </div>
+            </div>
+
+            <CourseCoverField
+              tenantSlug={tenant.slug}
+              value={thumbnailUrl}
+              onChange={setThumbnailUrl}
+            />
+
             <div className="space-y-1.5">
-              <Label htmlFor="description">Description</Label>
+              <Label htmlFor="description">
+                About this {t('course.singular', 'Course')} (Overview)
+              </Label>
               <Textarea
                 id="description"
                 required

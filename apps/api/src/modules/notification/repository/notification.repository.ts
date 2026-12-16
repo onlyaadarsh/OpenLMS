@@ -15,12 +15,32 @@ export class NotificationRepository {
     return doc.save();
   }
 
-  async listLogsByTenant(tenantId: string, limit = 30) {
-    return this.emailLogModel
-      .find({ tenant_id: new Types.ObjectId(tenantId) })
-      .sort({ createdAt: -1 })
-      .limit(limit)
-      .select('-preview_html')
-      .lean();
+  async listLogsByTenant(
+    tenantId: string,
+    params: { page?: number; limit?: number } = {},
+  ) {
+    const page = Math.max(1, Math.floor(Number(params.page) || 1));
+    const limit = Math.min(50, Math.max(1, Math.floor(Number(params.limit) || 10)));
+    const skip = (page - 1) * limit;
+    const filter = { tenant_id: new Types.ObjectId(tenantId) };
+
+    const [items, total] = await Promise.all([
+      this.emailLogModel
+        .find(filter)
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .select('-preview_html')
+        .lean(),
+      this.emailLogModel.countDocuments(filter),
+    ]);
+
+    return {
+      items,
+      total,
+      page,
+      limit,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+    };
   }
 }

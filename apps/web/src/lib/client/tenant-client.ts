@@ -45,3 +45,15 @@ export function extractApiErrorMessage(
   }
   return fallback;
 }
+
+export async function revalidateTenantStorefront(
+  slug: string,
+  host?: string,
+): Promise<void> {
+  await fetch('/api/revalidate', {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ slug, host }),
+  }).catch(() => undefined);
+}

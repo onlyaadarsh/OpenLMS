@@ -12,9 +12,20 @@ describe('HlsDeliveryService', () => {
     getObjectText: jest.fn(),
   };
 
+  const cacheStore = new Map<string, unknown>();
   const cacheMock: any = {
-    get: jest.fn().mockResolvedValue(null),
-    set: jest.fn().mockResolvedValue(undefined),
+    get: jest.fn(async (key: string) => cacheStore.get(key) ?? null),
+    set: jest.fn(async (key: string, val: unknown) => {
+      cacheStore.set(key, val);
+    }),
+    getOrSet: jest.fn(
+      async (key: string, _ttl: number, loader: () => Promise<unknown>) => {
+        if (cacheStore.has(key)) return cacheStore.get(key);
+        const loaded = await loader();
+        if (loaded !== null && loaded !== undefined) cacheStore.set(key, loaded);
+        return loaded;
+      },
+    ),
   };
 
   const service = new HlsDeliveryService(
@@ -106,5 +117,17 @@ describe('HlsDeliveryService', () => {
         variantRelativePath: 'v0/index.m3u8',
       }),
     ).rejects.toThrow(BadRequestException);
+  });
+
+  it('caches signed poster URLs so repeated list polls reuse stable URL strings', async () => {
+    storageMock.getSignedDownloadUrl.mockClear();
+    const first = await service.getCachedSignedDownloadUrl(
+      'tenants/t1/videos/vid-1/hls/v1/poster.jpg',
+    );
+    const second = await service.getCachedSignedDownloadUrl(
+      'tenants/t1/videos/vid-1/hls/v1/poster.jpg',
+    );
+    expect(first).toBe(second);
+    expect(storageMock.getSignedDownloadUrl).toHaveBeenCalledTimes(1);
   });
 });

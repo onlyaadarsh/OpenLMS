@@ -8,6 +8,7 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   Res,
   UploadedFile,
   UseGuards,
@@ -26,8 +27,9 @@ import {
   RequestVideoPartUrlsSchema,
   UpdateVideoAssetInput,
   UpdateVideoAssetSchema,
+  VideoProcessingStatus,
 } from '@openlms/types';
-import { Response } from 'express';
+import { Request, Response } from 'express';
 import {
   JwtAuthGuard,
   OptionalJwtAuthGuard,
@@ -117,6 +119,137 @@ export class VideoController {
       search,
       limit: limit ? Number(limit) : undefined,
     });
+  }
+
+  @Get('progress')
+  @UseGuards(JwtAuthGuard, TenantGuard, PermissionGuard)
+  @RequirePermissions(Permission.COURSE_CREATE)
+  getProgressBatch(@Query('ids') ids?: string) {
+    const tenantId = this.requestContext.get('tenantId')!;
+    const idList = (ids || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    return this.videoService.getProgressSnapshots(tenantId, idList);
+  }
+
+  @Get('progress/stream')
+  @UseGuards(JwtAuthGuard, TenantGuard, PermissionGuard)
+  @RequirePermissions(Permission.COURSE_CREATE)
+  async streamProgress(
+    @Query('ids') ids: string | undefined,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    const tenantId = this.requestContext.get('tenantId')!;
+    const requestedIds = Array.from(
+      new Set(
+        (ids || '')
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean),
+      ),
+    ).slice(0, 50);
+
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    const isTerminalStatus = (status: VideoProcessingStatus) =>
+      status === VideoProcessingStatus.READY ||
+      status === VideoProcessingStatus.FAILED ||
+      status === VideoProcessingStatus.DELETED;
+
+    let closed = false;
+    let keepaliveTimer: NodeJS.Timeout | null = null;
+    let fallbackPollTimer: NodeJS.Timeout | null = null;
+    let unsubscribeFn: (() => Promise<void>) | null = null;
+
+    const cleanup = () => {
+      if (closed) return;
+      closed = true;
+      if (keepaliveTimer) clearInterval(keepaliveTimer);
+      if (fallbackPollTimer) clearInterval(fallbackPollTimer);
+      if (unsubscribeFn) {
+        void unsubscribeFn().catch(() => undefined);
+      }
+      if (!res.writableEnded) {
+        res.end();
+      }
+    };
+
+    req.on('close', cleanup);
+
+    const writeEvent = (eventName: string, data: unknown) => {
+      if (closed || res.writableEnded) return;
+      res.write(`event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
+
+    const activeSet = new Set(requestedIds);
+    const initial = await this.videoService.getProgressSnapshots(
+      tenantId,
+      requestedIds,
+    );
+    writeEvent('snapshot', initial);
+
+    for (const item of initial) {
+      if (isTerminalStatus(item.status)) {
+        activeSet.delete(item.videoId);
+      }
+    }
+
+    if (activeSet.size === 0) {
+      cleanup();
+      return;
+    }
+
+    const { isRealtime, unsubscribe } =
+      await this.videoService.subscribeProgressEvents(tenantId, (event) => {
+        if (!activeSet.has(event.videoId)) return;
+        writeEvent('progress', event);
+        if (isTerminalStatus(event.status)) {
+          activeSet.delete(event.videoId);
+          if (activeSet.size === 0) {
+            cleanup();
+          }
+        }
+      });
+
+    if (closed) {
+      await unsubscribe().catch(() => undefined);
+      return;
+    }
+    unsubscribeFn = unsubscribe;
+
+    keepaliveTimer = setInterval(() => {
+      if (!closed && !res.writableEnded) {
+        res.write(': keepalive\n\n');
+      }
+    }, 15_000);
+
+    // Fallback check when Redis Pub/Sub is unavailable (e.g. local in-memory mode)
+    if (!isRealtime) {
+      fallbackPollTimer = setInterval(() => {
+        if (closed || activeSet.size === 0) return;
+        void this.videoService
+          .getProgressSnapshots(tenantId, Array.from(activeSet))
+          .then((snapshots) => {
+            if (closed) return;
+            for (const snap of snapshots) {
+              writeEvent('progress', snap);
+              if (isTerminalStatus(snap.status)) {
+                activeSet.delete(snap.videoId);
+              }
+            }
+            if (activeSet.size === 0) {
+              cleanup();
+            }
+          })
+          .catch(() => undefined);
+      }, 4_000);
+    }
   }
 
   @Get(':videoId')

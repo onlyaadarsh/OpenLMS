@@ -195,6 +195,12 @@ export class CourseService {
     return published;
   }
 
+  async unpublishCourse(tenantId: string, courseId: string) {
+    return this.updateCourse(tenantId, courseId, {
+      status: CoursePublishStatus.DRAFT,
+    });
+  }
+
   async listManagedCourses(tenantId: string) {
     return this.courseRepository.findManagedCourses(tenantId);
   }

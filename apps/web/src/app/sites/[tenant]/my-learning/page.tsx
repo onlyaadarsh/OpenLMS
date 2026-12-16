@@ -11,6 +11,7 @@ import {
   Download,
   ExternalLink,
   GraduationCap,
+  Lock,
   PlayCircle,
   Sparkles,
 } from 'lucide-react';
@@ -43,6 +44,7 @@ interface EnrollmentCourseSummary {
   category?: string;
   total_lessons: number;
   access_type?: string;
+  status?: string;
 }
 
 interface MyEnrollmentItem {
@@ -332,6 +334,8 @@ export default function MyLearningPage() {
             );
             const isCompleted =
               enrollment.status === 'completed' || pct >= 100;
+            const isCoursePrivate =
+              Boolean(course.status) && course.status !== 'published';
 
             return (
               <Card
@@ -358,16 +362,24 @@ export default function MyLearningPage() {
                       <Badge variant="secondary">
                         {course.category || 'Course'}
                       </Badge>
-                      <Badge variant={isCompleted ? 'default' : 'outline'}>
-                        {isCompleted ? (
-                          <span className="inline-flex items-center gap-1">
-                            <CheckCircle2 className="h-3 w-3" />
-                            Completed
-                          </span>
-                        ) : (
-                          'In Progress'
-                        )}
-                      </Badge>
+                      <div className="flex items-center gap-1.5">
+                        {isCoursePrivate ? (
+                          <Badge variant="outline" className="gap-1">
+                            <Lock className="h-3 w-3" />
+                            Private
+                          </Badge>
+                        ) : null}
+                        <Badge variant={isCompleted ? 'default' : 'outline'}>
+                          {isCompleted ? (
+                            <span className="inline-flex items-center gap-1">
+                              <CheckCircle2 className="h-3 w-3" />
+                              Completed
+                            </span>
+                          ) : (
+                            'In Progress'
+                          )}
+                        </Badge>
+                      </div>
                     </div>
                     <CardTitle className="mt-2 line-clamp-2 text-lg">
                       {course.title}
@@ -394,21 +406,35 @@ export default function MyLearningPage() {
                 </div>
 
                 <CardFooter className="flex flex-col gap-2">
-                  <Button
-                    asChild
-                    className="w-full"
-                    variant={isCompleted ? 'outline' : 'default'}
-                    shape={theme.components.buttonVariant}
-                  >
-                    <Link href={withBasePath(basePath, `/learn/${course.slug}`)}>
-                      <PlayCircle className="mr-2 h-4 w-4" />
-                      {isCompleted
-                        ? 'Review Course'
-                        : pct > 0
-                          ? 'Continue Learning'
-                          : 'Start Learning'}
-                    </Link>
-                  </Button>
+                  {isCoursePrivate ? (
+                    <Button
+                      type="button"
+                      disabled
+                      className="w-full"
+                      variant="outline"
+                      shape={theme.components.buttonVariant}
+                      title="This course is currently private and closed for learning."
+                    >
+                      <Lock className="mr-2 h-4 w-4" />
+                      Course is Private
+                    </Button>
+                  ) : (
+                    <Button
+                      asChild
+                      className="w-full"
+                      variant={isCompleted ? 'outline' : 'default'}
+                      shape={theme.components.buttonVariant}
+                    >
+                      <Link href={withBasePath(basePath, `/learn/${course.slug}`)}>
+                        <PlayCircle className="mr-2 h-4 w-4" />
+                        {isCompleted
+                          ? 'Review Course'
+                          : pct > 0
+                            ? 'Continue Learning'
+                            : 'Start Learning'}
+                      </Link>
+                    </Button>
+                  )}
 
                   {isCompleted ? (
                     (() => {

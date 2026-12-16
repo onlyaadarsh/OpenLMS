@@ -3,6 +3,7 @@ import { Worker } from 'bullmq';
 import { loadWorkerConfig } from './config';
 import { createVideoTranscodeProcessor } from './processor/video-transcode.processor';
 import { WorkerStorage } from './storage/worker-storage';
+import { RedisVideoProgressStore } from './storage/redis-progress.store';
 
 function parseRedisConnection(redisUrl: string) {
   const parsed = new URL(redisUrl);
@@ -28,11 +29,17 @@ async function bootstrap() {
   );
 
   await mongoose.connect(config.mongodbUri);
+  const redisConnection = parseRedisConnection(config.redisUrl);
   const storage = new WorkerStorage(config);
-  const { processor, tracker } = createVideoTranscodeProcessor(config, storage);
+  const progressStore = new RedisVideoProgressStore(redisConnection);
+  const { processor, tracker } = createVideoTranscodeProcessor(
+    config,
+    storage,
+    progressStore,
+  );
 
   const worker = new Worker(config.queueName, processor, {
-    connection: parseRedisConnection(config.redisUrl),
+    connection: redisConnection,
     concurrency: config.concurrency,
     lockDuration: 300_000,
     stalledInterval: 60_000,
@@ -57,6 +64,7 @@ async function bootstrap() {
     console.log(`[worker] Received ${signal}, shutting down cleanly...`);
     tracker.cancelAll();
     await worker.close().catch(() => {});
+    await progressStore.close().catch(() => {});
     await mongoose.disconnect().catch(() => {});
     process.exit(0);
   };

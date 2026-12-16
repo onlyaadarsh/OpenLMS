@@ -1,7 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { normalizeHostname, resolveTenantRouting } from '@/lib/tenant-routing';
+import { canAccessStudio } from '@/lib/client/auth-session';
+import {
+  buildStudioLoginRedirectPath,
+  extractTenantSubPath,
+  hasUnexpiredJwtCookie,
+  isProtectedStudioPath,
+  normalizeHostname,
+  resolveTenantRouting,
+} from '@/lib/tenant-routing';
 
-export function middleware(request: NextRequest) {
+export async function middleware(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   const rawHost =
     request.headers.get('x-forwarded-host') || request.headers.get('host');
@@ -16,6 +24,69 @@ export function middleware(request: NextRequest) {
     hostname,
     rootDomain,
   });
+
+  if (isProtectedStudioPath(decision, pathname)) {
+    const accessToken = request.cookies.get('access_token')?.value;
+    const subPath = extractTenantSubPath(decision, pathname);
+
+    const redirectToLogin = (
+      reason?: 'unauthorized' | 'session_expired',
+      clearCookie = false,
+    ) => {
+      const loginPath = buildStudioLoginRedirectPath({
+        basePath: decision.basePath,
+        subPath,
+        search,
+        reason,
+      });
+      const res = NextResponse.redirect(new URL(loginPath, request.url));
+      if (clearCookie) {
+        res.cookies.delete('access_token');
+      }
+      return res;
+    };
+
+    if (!hasUnexpiredJwtCookie(accessToken)) {
+      return redirectToLogin(accessToken ? 'session_expired' : undefined, Boolean(accessToken));
+    }
+
+    const apiUrl =
+      process.env.API_INTERNAL_URL ||
+      process.env.NEXT_PUBLIC_API_URL ||
+      'http://localhost:4000';
+    const verifyHeaders: Record<string, string> = {
+      cookie: `access_token=${accessToken}`,
+    };
+    if (decision.tenantHost) {
+      verifyHeaders['x-tenant-host'] = decision.tenantHost;
+    }
+    if (decision.tenantSlug) {
+      verifyHeaders['x-tenant-slug'] = decision.tenantSlug;
+    }
+
+    try {
+      const authRes = await fetch(`${apiUrl}/api/v1/auth/me`, {
+        headers: verifyHeaders,
+        cache: 'no-store',
+      });
+
+      if (authRes.status === 401 || authRes.status === 403 || !authRes.ok) {
+        return redirectToLogin(
+          'unauthorized',
+          authRes.status === 401,
+        );
+      }
+
+      const payload = (await authRes.json().catch(() => null)) as {
+        actor?: Parameters<typeof canAccessStudio>[0];
+      } | null;
+      if (!canAccessStudio(payload?.actor)) {
+        return redirectToLogin('unauthorized');
+      }
+    } catch {
+      // Transient backend reachability issue falls back to client StudioShell verification
+    }
+  }
 
   const requestHeaders = new Headers(request.headers);
   if (decision.tenantHost) {

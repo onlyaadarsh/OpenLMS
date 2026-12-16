@@ -14,10 +14,12 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
+import { VideoPosterThumbnail } from '@/components/studio/videos/VideoPosterThumbnail';
 import {
   buildTenantClientHeaders,
   extractApiErrorMessage,
 } from '@/lib/client/tenant-client';
+import { useVideoProgressSync } from '@/lib/client/video-progress';
 import {
   formatByteSize,
   formatDurationClock,
@@ -77,13 +79,12 @@ export function VideoLibraryPickerDialog({
     void loadVideos();
   }, [open, loadVideos]);
 
-  useEffect(() => {
-    if (!open) return;
-    const hasActive = videos.some((v) => isVideoProcessingActive(v.status));
-    if (!hasActive) return;
-    const id = setInterval(() => void loadVideos(), 3000);
-    return () => clearInterval(id);
-  }, [open, videos, loadVideos]);
+  useVideoProgressSync({
+    enabled: open,
+    tenantSlug,
+    videos,
+    setVideos,
+  });
 
   if (!open) return null;
 
@@ -213,18 +214,12 @@ export function VideoLibraryPickerDialog({
                   }`}
                 >
                   <div className="flex min-w-0 items-center gap-3">
-                    {v.posterUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={v.posterUrl}
-                        alt={v.title}
-                        className="h-12 w-20 shrink-0 rounded object-cover"
-                      />
-                    ) : (
-                      <div className="flex h-12 w-20 shrink-0 items-center justify-center rounded bg-muted">
-                        <Film className="h-5 w-5 text-muted-foreground" />
-                      </div>
-                    )}
+                    <VideoPosterThumbnail
+                      posterUrl={v.posterUrl}
+                      title={v.title}
+                      active={isVideoProcessingActive(v.status)}
+                      className="h-12 w-20 shrink-0 rounded"
+                    />
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium text-foreground">
                         {v.title}

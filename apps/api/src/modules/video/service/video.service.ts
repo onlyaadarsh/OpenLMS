@@ -4,6 +4,7 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Types } from 'mongoose';
@@ -11,6 +12,8 @@ import * as path from 'path';
 import uniqid from 'uniqid';
 import {
   ALLOWED_VIDEO_MIME_TYPES,
+  buildVideoProgressCacheKey,
+  buildVideoProgressChannel,
   CompleteVideoUploadInput,
   InitiateVideoUploadInput,
   RequestVideoPartUrlsInput,
@@ -18,8 +21,10 @@ import {
   VideoAssetSummary,
   VideoCaptionTrack,
   VideoProcessingStatus,
+  VideoTranscodeLiveProgress,
   VideoUploadInitiationResult,
 } from '@openlms/types';
+import { CacheService } from 'src/modules/cache/cache.service';
 import { StorageAdapter } from 'src/modules/common/service/Storage/interface/StorageAdapter';
 import { CourseRepository } from 'src/modules/course/repository/course.repository';
 import { VideoRepository } from '../repository/video.repository';
@@ -46,6 +51,7 @@ export class VideoService {
     private readonly hlsDelivery: HlsDeliveryService,
     private readonly courseRepository: CourseRepository,
     @Inject(StorageAdapter) private readonly storage: StorageAdapter,
+    @Optional() private readonly cacheService?: CacheService,
   ) {
     this.maxUploadBytes = Number(
       this.configService.get<number>('VIDEO_MAX_UPLOAD_BYTES') ||
@@ -116,6 +122,37 @@ export class VideoService {
       updatedAt: doc.updatedAt ? new Date(doc.updatedAt).toISOString() : undefined,
     };
 
+    const isTerminal =
+      summary.status === VideoProcessingStatus.READY ||
+      summary.status === VideoProcessingStatus.FAILED ||
+      summary.status === VideoProcessingStatus.DELETED;
+
+    if (!isTerminal && this.cacheService) {
+      const live = await this.cacheService.get<VideoTranscodeLiveProgress>(
+        buildVideoProgressCacheKey(tenantId, id),
+      );
+      if (live && live.processingVersion === summary.processingVersion) {
+        summary.status = live.status;
+        summary.progressPercent = Number(live.progressPercent || 0);
+        if (live.processingStage !== undefined) {
+          summary.processingStage = live.processingStage;
+        }
+        if (live.durationSeconds !== undefined) {
+          summary.durationSeconds = live.durationSeconds;
+        }
+        if (live.width !== undefined) summary.width = live.width;
+        if (live.height !== undefined) summary.height = live.height;
+        if (live.fps !== undefined) summary.fps = live.fps;
+        if (live.hasAudio !== undefined) summary.hasAudio = live.hasAudio;
+        if (live.errorMessage !== undefined) {
+          summary.errorMessage = live.errorMessage;
+        }
+        if (live.updatedAt) {
+          summary.updatedAt = live.updatedAt;
+        }
+      }
+    }
+
     if (actorId) {
       const playback = await this.hlsDelivery.buildPlaybackDescriptor({
         tenantId,
@@ -129,10 +166,9 @@ export class VideoService {
         summary.captions = playback.captions;
       }
     } else if (doc.poster_key) {
-      summary.posterUrl = await this.storage.getSignedDownloadUrl({
-        key: doc.poster_key,
-        expiresInSeconds: 3600,
-      });
+      summary.posterUrl = await this.hlsDelivery.getCachedSignedDownloadUrl(
+        doc.poster_key,
+      );
     }
 
     return summary;
@@ -273,6 +309,8 @@ export class VideoService {
       version,
     });
 
+    await this.cacheService?.del(buildVideoProgressCacheKey(tenantId, videoId));
+
     const updated = await this.videoRepository.updateById(tenantId, videoId, {
       source_size_bytes: completed.sizeBytes,
       status: VideoProcessingStatus.QUEUED,
@@ -301,6 +339,7 @@ export class VideoService {
         })
         .catch(() => {});
     }
+    await this.cacheService?.del(buildVideoProgressCacheKey(tenantId, videoId));
     await this.videoRepository.deleteById(tenantId, videoId);
     return { aborted: true };
   }
@@ -326,6 +365,110 @@ export class VideoService {
       throw new NotFoundException('Video asset not found');
     }
     return this.toSummary(tenantId, doc, actorId);
+  }
+
+  async getProgressSnapshots(
+    tenantId: string,
+    videoIds: string[],
+  ): Promise<VideoTranscodeLiveProgress[]> {
+    const cleanIds = Array.from(
+      new Set(
+        videoIds
+          .map((id) => id.trim())
+          .filter((id) => Boolean(id) && Types.ObjectId.isValid(id)),
+      ),
+    ).slice(0, 50);
+
+    if (cleanIds.length === 0) return [];
+
+    const byId = new Map<string, VideoTranscodeLiveProgress>();
+    const missingIds: string[] = [];
+
+    if (this.cacheService) {
+      const liveEntries = await Promise.all(
+        cleanIds.map(async (id) => ({
+          id,
+          live: await this.cacheService!.get<VideoTranscodeLiveProgress>(
+            buildVideoProgressCacheKey(tenantId, id),
+          ),
+        })),
+      );
+      for (const entry of liveEntries) {
+        if (entry.live) {
+          byId.set(entry.id, entry.live);
+        } else {
+          missingIds.push(entry.id);
+        }
+      }
+    } else {
+      missingIds.push(...cleanIds);
+    }
+
+    if (missingIds.length > 0) {
+      const docs = await this.videoRepository.findManyByIdsLean(
+        tenantId,
+        missingIds,
+      );
+      for (const doc of docs) {
+        const id = String(doc._id);
+        byId.set(id, {
+          videoId: id,
+          tenantId: String(doc.tenant_id),
+          processingVersion: Number(doc.processing_version || 1),
+          status: doc.status as VideoProcessingStatus,
+          progressPercent: Number(doc.progress_percent || 0),
+          processingStage: doc.processing_stage,
+          durationSeconds: doc.duration_seconds,
+          width: doc.width,
+          height: doc.height,
+          fps: doc.fps,
+          hasAudio: doc.has_audio,
+          errorMessage: doc.error_message,
+          updatedAt: doc.updatedAt
+            ? new Date(doc.updatedAt).toISOString()
+            : new Date().toISOString(),
+        });
+      }
+    }
+
+    return cleanIds
+      .map((id) => byId.get(id))
+      .filter((item): item is VideoTranscodeLiveProgress => Boolean(item));
+  }
+
+  async subscribeProgressEvents(
+    tenantId: string,
+    onProgress: (event: VideoTranscodeLiveProgress) => void,
+  ): Promise<{ isRealtime: boolean; unsubscribe: () => Promise<void> }> {
+    if (!this.cacheService?.isRedisReady()) {
+      return {
+        isRealtime: false,
+        unsubscribe: async () => undefined,
+      };
+    }
+
+    const unsubscribe = await this.cacheService.subscribe(
+      buildVideoProgressChannel(tenantId),
+      (raw) => {
+        try {
+          const parsed = JSON.parse(raw) as VideoTranscodeLiveProgress;
+          if (parsed && parsed.videoId) {
+            onProgress(parsed);
+          }
+        } catch {
+          // ignore malformed Pub/Sub frames
+        }
+      },
+    );
+
+    if (!unsubscribe) {
+      return {
+        isRealtime: false,
+        unsubscribe: async () => undefined,
+      };
+    }
+
+    return { isRealtime: true, unsubscribe };
   }
 
   async updateVideo(
@@ -365,6 +508,8 @@ export class VideoService {
       sourceKey: video.source_key,
       version: nextVersion,
     });
+
+    await this.cacheService?.del(buildVideoProgressCacheKey(tenantId, videoId));
 
     const updated = await this.videoRepository.updateById(tenantId, videoId, {
       status: VideoProcessingStatus.QUEUED,
@@ -476,6 +621,7 @@ export class VideoService {
       await this.storage.deleteFile(video.source_key).catch(() => {});
     }
 
+    await this.cacheService?.del(buildVideoProgressCacheKey(tenantId, videoId));
     await this.videoRepository.deleteById(tenantId, videoId);
     return { deleted: true, referencedLessons: refs.length };
   }

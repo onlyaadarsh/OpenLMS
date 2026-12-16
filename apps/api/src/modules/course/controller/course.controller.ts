@@ -120,6 +120,14 @@ export class CourseController {
     return this.courseService.publishCourse(tenantId, courseId);
   }
 
+  @Post(':courseId/unpublish')
+  @UseGuards(JwtAuthGuard, PermissionGuard)
+  @RequirePermissions(Permission.COURSE_PUBLISH)
+  unpublishCourse(@Param('courseId') courseId: string) {
+    const tenantId = this.requestContext.get('tenantId')!;
+    return this.courseService.unpublishCourse(tenantId, courseId);
+  }
+
   @Post(':courseId/modules')
   @UseGuards(JwtAuthGuard, PermissionGuard)
   @RequirePermissions(Permission.COURSE_CREATE)

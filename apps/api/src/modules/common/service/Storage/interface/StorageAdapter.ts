@@ -72,6 +72,8 @@ export interface StorageAdapter {
 
   getObjectText?(key: string): Promise<string>;
 
+  getObjectBuffer?(key: string): Promise<Buffer>;
+
   statObject?(key: string): Promise<ObjectMetadata>;
 
   deletePrefix?(prefix: string): Promise<void>;

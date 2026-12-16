@@ -9,20 +9,21 @@ import {
   ArrowUp,
   CheckCircle2,
   Code2,
-  CreditCard,
   ExternalLink,
+  EyeOff,
   FileText,
   Globe,
   Layers,
   Lock,
+  MoreHorizontal,
   Pencil,
   PlayCircle,
   Plus,
+  Settings2,
   Sparkles,
   Trash2,
   Unlock,
 } from 'lucide-react';
-import { CourseAccessType } from '@openlms/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -32,16 +33,15 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import { CurrencySelect } from '@/components/ui/currency-select';
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { Input } from '@/components/ui/input';
+import { CourseSettingsDrawer } from '@/components/studio/courses/CourseSettingsDrawer';
 import {
   buildLessonContentPayload,
   createEmptyLessonDraft,
@@ -53,6 +53,7 @@ import { StudioPageSkeleton } from '@/components/studio/StudioPageSkeleton';
 import { useTenantContext, useTenantCopy } from '@/components/tenant/TenantContext';
 import {
   buildTenantClientHeaders,
+  revalidateTenantStorefront,
   withBasePath,
 } from '@/lib/client/tenant-client';
 import { formatLessonTypeLabel } from '@/lib/lesson-format';
@@ -77,14 +78,7 @@ export default function StudioCourseEditorPage() {
   const [ragChunkCount, setRagChunkCount] = useState<number | null>(null);
   const [indexingRag, setIndexingRag] = useState(false);
 
-  const [pricingOpen, setPricingOpen] = useState(false);
-  const [accessType, setAccessType] = useState<CourseAccessType>(
-    CourseAccessType.FREE,
-  );
-  const [price, setPrice] = useState('0');
-  const [currency, setCurrency] = useState('USD');
-  const [certificateEnabled, setCertificateEnabled] = useState(true);
-  const [savingCourseSettings, setSavingCourseSettings] = useState(false);
+  const [settingsDrawerOpen, setSettingsDrawerOpen] = useState(false);
 
   const tenantHeaders = buildTenantClientHeaders(tenant.slug);
 
@@ -114,20 +108,12 @@ export default function StudioCourseEditorPage() {
     }
     const data = (await res.json()) as PublicCourseDetail;
     setDetail(data);
-    setAccessType(
-      (data.course.access_type as CourseAccessType) || CourseAccessType.FREE,
-    );
-    setPrice(String(data.course.price ?? 0));
-    setCurrency(
-      data.course.currency || tenant.settings.defaultCurrency || 'USD',
-    );
-    setCertificateEnabled(data.course.certificate_enabled !== false);
     setDraft((prev) =>
       prev.moduleId
         ? prev
         : createEmptyLessonDraft(data.modules[0]?._id || ''),
     );
-  }, [courseId, tenant.settings.defaultCurrency, tenant.slug]);
+  }, [courseId, tenant.slug]);
 
   useEffect(() => {
     loadCourse();
@@ -324,46 +310,6 @@ export default function StudioCourseEditorPage() {
     }
   };
 
-  const handleSaveCoursePricing = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!courseId) return;
-    setError(null);
-    setStatusMessage(null);
-
-    const numericPrice = Number(price);
-    if (
-      accessType === CourseAccessType.PAID &&
-      (!Number.isFinite(numericPrice) || numericPrice <= 0)
-    ) {
-      setError('Paid courses must have a price greater than 0.');
-      return;
-    }
-
-    setSavingCourseSettings(true);
-    try {
-      const res = await fetch(`/api/v1/courses/${courseId}`, {
-        method: 'PATCH',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json', ...tenantHeaders },
-        body: JSON.stringify({
-          accessType,
-          price: accessType === CourseAccessType.PAID ? numericPrice : 0,
-          currency: currency.trim().toUpperCase() || 'USD',
-          certificateEnabled,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.message || 'Unable to update pricing & access settings.');
-        return;
-      }
-      setStatusMessage('Course pricing & access rules updated.');
-      await loadCourse();
-    } finally {
-      setSavingCourseSettings(false);
-    }
-  };
-
   const handleToggleModuleFreePreview = async (
     moduleId: string,
     currentFree: boolean,
@@ -391,15 +337,38 @@ export default function StudioCourseEditorPage() {
 
   const handlePublish = async () => {
     if (!courseId) return;
+    setError(null);
     const res = await fetch(`/api/v1/courses/${courseId}/publish`, {
       method: 'POST',
       credentials: 'include',
       headers: tenantHeaders,
     });
-    if (res.ok) {
-      setStatusMessage('Course is now published live!');
-      await Promise.all([loadCourse(), loadRagStatus()]);
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      setError(data.message || 'Unable to publish course.');
+      return;
     }
+    await revalidateTenantStorefront(tenant.slug, tenant.host);
+    setStatusMessage('Course is now published live!');
+    await Promise.all([loadCourse(), loadRagStatus()]);
+  };
+
+  const handleUnpublish = async () => {
+    if (!courseId) return;
+    setError(null);
+    const res = await fetch(`/api/v1/courses/${courseId}/unpublish`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: tenantHeaders,
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      setError(data.message || 'Unable to move course back to private draft.');
+      return;
+    }
+    await revalidateTenantStorefront(tenant.slug, tenant.host);
+    setStatusMessage('Course moved to private draft and hidden from catalog.');
+    await loadCourse();
   };
 
   if (!detail) {
@@ -417,8 +386,8 @@ export default function StudioCourseEditorPage() {
 
   return (
     <div className="mx-auto max-w-7xl space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-4">
-        <div>
+      <div className="flex flex-col gap-4 border-b border-border pb-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="min-w-0">
           <Link
             href={withBasePath(basePath, '/studio/courses')}
             className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
@@ -447,39 +416,19 @@ export default function StudioCourseEditorPage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant={pricingOpen ? 'secondary' : 'outline'}
-            size="sm"
-            onClick={() => setPricingOpen((prev) => !prev)}
-          >
-            <CreditCard className="mr-1.5 h-3.5 w-3.5" />
-            Pricing &amp; Access
-          </Button>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
           <Button
             type="button"
             variant="outline"
             size="sm"
-            onClick={handleIndexCourseRag}
-            disabled={indexingRag}
+            onClick={() => setSettingsDrawerOpen(true)}
           >
-            <Sparkles className="h-3.5 w-3.5" />
-            {indexingRag
-              ? 'Indexing...'
-              : `Index AI Tutor${ragChunkCount !== null ? ` (${ragChunkCount})` : ''}`}
+            <Settings2 className="h-3.5 w-3.5" />
+            Course Settings
           </Button>
-          <Button asChild variant="outline" size="sm">
-            <Link
-              href={withBasePath(basePath, `/learn/${course.slug}?preview=studio`)}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Preview Player <ExternalLink className="h-3.5 w-3.5" />
-            </Link>
-          </Button>
+
           {course.status === 'published' ? (
-            <Button asChild variant="outline" size="sm">
+            <Button asChild size="sm">
               <Link
                 href={withBasePath(basePath, `/courses/${course.slug}`)}
                 target="_blank"
@@ -490,9 +439,56 @@ export default function StudioCourseEditorPage() {
             </Button>
           ) : (
             <Button size="sm" onClick={handlePublish}>
-              <Globe className="h-4 w-4" /> Publish Live
+              <Globe className="h-3.5 w-3.5" /> Publish Live
             </Button>
           )}
+
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                className="h-8 w-8"
+                aria-label="More course actions"
+              >
+                <MoreHorizontal className="h-4 w-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-52">
+              <DropdownMenuItem asChild>
+                <Link
+                  href={withBasePath(
+                    basePath,
+                    `/learn/${course.slug}?preview=studio`,
+                  )}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <PlayCircle className="mr-2 h-4 w-4" />
+                  Preview Player
+                </Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={() => void handleIndexCourseRag()}
+                disabled={indexingRag}
+              >
+                <Sparkles className="mr-2 h-4 w-4" />
+                {indexingRag
+                  ? 'Indexing AI Tutor...'
+                  : `Index AI Tutor${ragChunkCount !== null ? ` (${ragChunkCount})` : ''}`}
+              </DropdownMenuItem>
+              {course.status === 'published' ? (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={() => void handleUnpublish()}>
+                    <EyeOff className="mr-2 h-4 w-4" />
+                    Make Private (Draft)
+                  </DropdownMenuItem>
+                </>
+              ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
 
@@ -512,100 +508,18 @@ export default function StudioCourseEditorPage() {
         </div>
       ) : null}
 
-      {pricingOpen ? (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">
-              Course Pricing &amp; Enrollment Rules
-            </CardTitle>
-            <CardDescription>
-              Set whether learners enroll for free or pay to unlock. Even on
-              paid courses, you can mark specific chapters or lessons as Free
-              Preview below.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form
-              onSubmit={handleSaveCoursePricing}
-              className="grid gap-4 sm:grid-cols-4 sm:items-end"
-            >
-              <div className="space-y-1.5">
-                <Label htmlFor="course-access-type">Access Mode</Label>
-                <Select
-                  value={accessType}
-                  onValueChange={(value) =>
-                    setAccessType(value as CourseAccessType)
-                  }
-                >
-                  <SelectTrigger id="course-access-type">
-                    <SelectValue placeholder="Access mode" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={CourseAccessType.FREE}>
-                      Free / Open
-                    </SelectItem>
-                    <SelectItem value={CourseAccessType.PAID}>Paid</SelectItem>
-                    <SelectItem value={CourseAccessType.INVITE_ONLY}>
-                      Invite Only
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {accessType === CourseAccessType.PAID ? (
-                <>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="course-price">Price</Label>
-                    <Input
-                      id="course-price"
-                      type="number"
-                      min={1}
-                      step="0.01"
-                      value={price}
-                      onChange={(e) => setPrice(e.target.value)}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="course-currency">Currency</Label>
-                    <CurrencySelect
-                      id="course-currency"
-                      value={currency}
-                      onValueChange={setCurrency}
-                    />
-                  </div>
-                </>
-              ) : (
-                <div className="sm:col-span-2">
-                  <label className="flex items-center gap-2 text-sm text-foreground">
-                    <input
-                      type="checkbox"
-                      checked={certificateEnabled}
-                      onChange={(e) => setCertificateEnabled(e.target.checked)}
-                    />
-                    Issue completion certificate automatically
-                  </label>
-                </div>
-              )}
-
-              <div className="flex items-center justify-end gap-2">
-                {accessType === CourseAccessType.PAID ? (
-                  <label className="mr-2 flex items-center gap-1.5 text-xs text-muted-foreground">
-                    <input
-                      type="checkbox"
-                      checked={certificateEnabled}
-                      onChange={(e) => setCertificateEnabled(e.target.checked)}
-                    />
-                    Cert
-                  </label>
-                ) : null}
-                <Button type="submit" size="sm" disabled={savingCourseSettings}>
-                  {savingCourseSettings ? 'Saving...' : 'Save Pricing'}
-                </Button>
-              </div>
-            </form>
-          </CardContent>
-        </Card>
-      ) : null}
+      <CourseSettingsDrawer
+        open={settingsDrawerOpen}
+        onClose={() => setSettingsDrawerOpen(false)}
+        course={course}
+        tenantSlug={tenant.slug}
+        defaultCurrency={tenant.settings.defaultCurrency}
+        courseLabel={t('course.singular', 'Course')}
+        onSaved={async (message) => {
+          setStatusMessage(message);
+          await loadCourse();
+        }}
+      />
 
       <div className="grid gap-6 lg:grid-cols-12">
         {/* Left: Curriculum Modules & Lessons Outline */}

@@ -48,10 +48,20 @@ export class WorkerStorage {
   constructor(private readonly config: WorkerConfig) {
     this.localRoot = path.resolve(process.cwd(), config.localUploadPath);
     if (config.storageProvider !== 'local') {
+      const accessKeyId = process.env.AWS_ACCESS_KEY_ID?.trim();
+      const secretAccessKey = process.env.AWS_SECRET_ACCESS_KEY?.trim();
       this.s3 = new S3Client({
         region: config.awsRegion || 'auto',
+        ...(accessKeyId && secretAccessKey
+          ? { credentials: { accessKeyId, secretAccessKey } }
+          : {}),
         ...(config.s3Endpoint
-          ? { endpoint: config.s3Endpoint, forcePathStyle: true }
+          ? {
+              endpoint: config.s3Endpoint,
+              forcePathStyle: true,
+              requestChecksumCalculation: 'WHEN_REQUIRED',
+              responseChecksumValidation: 'WHEN_REQUIRED',
+            }
           : {}),
       });
     }

@@ -130,6 +130,72 @@ export class StorageController {
     };
   }
 
+  private async uploadPublicImage(params: {
+    file: Express.Multer.File | undefined;
+    scopeTenantId: string;
+    folder: 'brand' | 'avatars' | 'courses';
+    fileNamePrefix?: string;
+    actorUserId: string;
+    allowIco?: boolean;
+    missingMessage: string;
+    sizeMessage: string;
+  }) {
+    if (!params.file) {
+      throw new BadRequestException(params.missingMessage);
+    }
+    if (params.file.size > MAX_BRAND_IMAGE_BYTES) {
+      throw new BadRequestException(params.sizeMessage);
+    }
+
+    const allowed = params.allowIco
+      ? ALLOWED_BRAND_IMAGE_MIMES
+      : new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/webp']);
+    if (!allowed.has(params.file.mimetype)) {
+      throw new BadRequestException(
+        params.allowIco
+          ? 'Unsupported brand image format. Upload PNG, JPG, WebP, or ICO.'
+          : 'Unsupported image format. Upload PNG, JPG, or WebP.',
+      );
+    }
+
+    const key = this.storage.buildTenantKey(
+      params.scopeTenantId,
+      params.folder,
+      `${params.fileNamePrefix || ''}${params.file.originalname}`,
+    );
+    const shouldOptimize =
+      params.file.mimetype === 'image/png' ||
+      params.file.mimetype === 'image/jpeg' ||
+      params.file.mimetype === 'image/jpg' ||
+      params.file.mimetype === 'image/webp';
+
+    const uploaded = await this.storage.uploadBuffer({
+      key,
+      buffer: params.file.buffer,
+      contentType: params.file.mimetype,
+      optimizeImage: shouldOptimize,
+    });
+
+    const publicUrl = `/api/v1/storage/public?key=${encodeURIComponent(uploaded.key)}`;
+    const asset = await this.assetsService.createAssetsRecord({
+      name: params.file.originalname,
+      url: publicUrl,
+      storage: this.configService.get<string>('STORAGE') || 'local',
+      size: params.file.size,
+      type: params.file.mimetype,
+      key: uploaded.key,
+      userId: params.actorUserId,
+    });
+
+    return {
+      id: String(asset._id),
+      key: uploaded.key,
+      url: publicUrl,
+      mimeType: params.file.mimetype,
+      size: params.file.size,
+    };
+  }
+
   @Post('brand-upload')
   @UseGuards(JwtAuthGuard, TenantGuard, PermissionGuard)
   @RequirePermissions(Permission.THEME_WRITE)
@@ -138,55 +204,36 @@ export class StorageController {
     @CurrentActor() actor: AuthenticatedActor,
     @UploadedFile() file: Express.Multer.File,
   ) {
-    if (!file) {
-      throw new BadRequestException('Brand image file is required');
-    }
-    if (file.size > MAX_BRAND_IMAGE_BYTES) {
-      throw new BadRequestException('Brand image must be 5 MB or smaller');
-    }
-    if (!ALLOWED_BRAND_IMAGE_MIMES.has(file.mimetype)) {
-      throw new BadRequestException(
-        'Unsupported brand image format. Upload PNG, JPG, WebP, or ICO.',
-      );
-    }
-
     const tenantId = this.requestContext.get('tenantId')!;
-    const key = this.storage.buildTenantKey(
-      tenantId,
-      'brand',
-      file.originalname,
-    );
-    const shouldOptimize =
-      file.mimetype === 'image/png' ||
-      file.mimetype === 'image/jpeg' ||
-      file.mimetype === 'image/jpg' ||
-      file.mimetype === 'image/webp';
-
-    const uploaded = await this.storage.uploadBuffer({
-      key,
-      buffer: file.buffer,
-      contentType: file.mimetype,
-      optimizeImage: shouldOptimize,
+    return this.uploadPublicImage({
+      file,
+      scopeTenantId: tenantId,
+      folder: 'brand',
+      actorUserId: actor.userId,
+      allowIco: true,
+      missingMessage: 'Brand image file is required',
+      sizeMessage: 'Brand image must be 5 MB or smaller',
     });
+  }
 
-    const publicUrl = `/api/v1/storage/public?key=${encodeURIComponent(uploaded.key)}`;
-    const asset = await this.assetsService.createAssetsRecord({
-      name: file.originalname,
-      url: publicUrl,
-      storage: this.configService.get<string>('STORAGE') || 'local',
-      size: file.size,
-      type: file.mimetype,
-      key: uploaded.key,
-      userId: actor.userId,
+  @Post('course-cover-upload')
+  @UseGuards(JwtAuthGuard, TenantGuard, PermissionGuard)
+  @RequirePermissions(Permission.COURSE_CREATE)
+  @UseInterceptors(FileInterceptor('file'))
+  async uploadCourseCoverImage(
+    @CurrentActor() actor: AuthenticatedActor,
+    @UploadedFile() file: Express.Multer.File,
+  ) {
+    const tenantId = this.requestContext.get('tenantId')!;
+    return this.uploadPublicImage({
+      file,
+      scopeTenantId: tenantId,
+      folder: 'courses',
+      actorUserId: actor.userId,
+      allowIco: false,
+      missingMessage: 'Course cover image file is required',
+      sizeMessage: 'Course cover image must be 5 MB or smaller',
     });
-
-    return {
-      id: String(asset._id),
-      key: uploaded.key,
-      url: publicUrl,
-      mimeType: file.mimetype,
-      size: file.size,
-    };
   }
 
   @Post('avatar-upload')
@@ -196,57 +243,17 @@ export class StorageController {
     @CurrentActor() actor: AuthenticatedActor,
     @UploadedFile() file: Express.Multer.File,
   ) {
-    if (!file) {
-      throw new BadRequestException('Avatar image file is required');
-    }
-    if (file.size > MAX_BRAND_IMAGE_BYTES) {
-      throw new BadRequestException('Profile picture must be 5 MB or smaller');
-    }
-    if (
-      ![
-        'image/png',
-        'image/jpeg',
-        'image/jpg',
-        'image/webp',
-      ].includes(file.mimetype)
-    ) {
-      throw new BadRequestException(
-        'Unsupported image format. Upload PNG, JPG, or WebP.',
-      );
-    }
-
     const scopeTenant = this.requestContext.get('tenantId') || 'global';
-    const key = this.storage.buildTenantKey(
-      scopeTenant,
-      'avatars',
-      `${actor.userId}-${file.originalname}`,
-    );
-
-    const uploaded = await this.storage.uploadBuffer({
-      key,
-      buffer: file.buffer,
-      contentType: file.mimetype,
-      optimizeImage: true,
+    return this.uploadPublicImage({
+      file,
+      scopeTenantId: scopeTenant,
+      folder: 'avatars',
+      fileNamePrefix: `${actor.userId}-`,
+      actorUserId: actor.userId,
+      allowIco: false,
+      missingMessage: 'Avatar image file is required',
+      sizeMessage: 'Profile picture must be 5 MB or smaller',
     });
-
-    const publicUrl = `/api/v1/storage/public?key=${encodeURIComponent(uploaded.key)}`;
-    const asset = await this.assetsService.createAssetsRecord({
-      name: file.originalname,
-      url: publicUrl,
-      storage: this.configService.get<string>('STORAGE') || 'local',
-      size: file.size,
-      type: file.mimetype,
-      key: uploaded.key,
-      userId: actor.userId,
-    });
-
-    return {
-      id: String(asset._id),
-      key: uploaded.key,
-      url: publicUrl,
-      mimeType: file.mimetype,
-      size: file.size,
-    };
   }
 
   @Get('public')
@@ -258,9 +265,11 @@ export class StorageController {
     if (
       !cleanKey ||
       cleanKey.includes('..') ||
-      !/^tenants\/[a-zA-Z0-9_-]+\/(brand|avatars)\/[^/]+$/.test(cleanKey)
+      !/^tenants\/[a-zA-Z0-9_-]+\/(brand|avatars|courses)\/[^/]+$/.test(cleanKey)
     ) {
-      throw new ForbiddenException('Only tenant brand and avatar assets are public');
+      throw new ForbiddenException(
+        'Only tenant brand, avatar, and course cover assets are public',
+      );
     }
 
     if (!(this.storage instanceof LocalStorageService)) {
@@ -445,9 +454,13 @@ export class StorageController {
       provide: StorageAdapter,
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => {
-        const provider =
+        const provider = (
           configService.get<string>('STORAGE') ||
-          configService.get<string>('STORAGE_PROVIDER');
+          configService.get<string>('STORAGE_PROVIDER') ||
+          ''
+        )
+          .trim()
+          .toLowerCase();
         if (provider === 's3' || provider === 'r2') {
           return new S3StorageService(configService);
         }

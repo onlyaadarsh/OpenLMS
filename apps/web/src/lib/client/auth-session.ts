@@ -29,6 +29,17 @@ export function getPostAuthRedirectPath(
   return '/my-learning';
 }
 
+export function sanitizeInternalRedirectPath(
+  rawNext: string | null | undefined,
+): string | null {
+  if (!rawNext) return null;
+  const trimmed = rawNext.trim();
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//')) return null;
+  if (trimmed === '/login' || trimmed.startsWith('/login?')) return null;
+  if (trimmed === '/register' || trimmed.startsWith('/register?')) return null;
+  return trimmed;
+}
+
 export async function fetchCurrentActor(
   tenantSlug?: string,
 ): Promise<AuthenticatedActor | null> {

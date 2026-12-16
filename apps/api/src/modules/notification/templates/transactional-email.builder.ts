@@ -42,6 +42,7 @@ export interface BuildBrandedEmailInput {
   amountLabel?: string;
   credentialId?: string;
   resetUrl?: string;
+  logoSrcOverride?: string;
 }
 
 export function buildBrandedTransactionalEmail(
@@ -152,13 +153,15 @@ export function buildBrandedTransactionalEmail(
   }
 
   const rawLogoUrl = input.theme.branding.logoLightUrl;
-  const resolvedLogoUrl = rawLogoUrl
-    ? rawLogoUrl.startsWith('/')
-      ? `${safeOrigin}${rawLogoUrl}`
-      : rawLogoUrl
-    : '';
+  const resolvedLogoUrl =
+    input.logoSrcOverride ||
+    (rawLogoUrl
+      ? rawLogoUrl.startsWith('/')
+        ? `${safeOrigin}${rawLogoUrl}`
+        : rawLogoUrl
+      : '');
   const logoHtml = resolvedLogoUrl
-    ? `<img src="${escapeHtml(resolvedLogoUrl)}" alt="${safeBrand}" style="max-height:36px;margin-bottom:8px;border-radius:6px;" />`
+    ? `<img src="${escapeHtml(resolvedLogoUrl)}" alt="${safeBrand}" style="max-height:36px;margin-bottom:8px;border-radius:6px;display:block;" />`
     : '';
 
   const html = `<!DOCTYPE html>

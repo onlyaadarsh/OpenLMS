@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Optional, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Optional, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
@@ -78,8 +78,14 @@ export class NotificationController {
   @Get('logs')
   @UseGuards(JwtAuthGuard, TenantGuard, PermissionGuard)
   @RequirePermissions(Permission.THEME_READ)
-  listLogs() {
+  listLogs(
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
     const tenantId = this.requestContext.get('tenantId')!;
-    return this.notificationService.listLogs(tenantId);
+    return this.notificationService.listLogs(tenantId, {
+      page: page ? Number(page) : undefined,
+      limit: limit ? Number(limit) : undefined,
+    });
   }
 }

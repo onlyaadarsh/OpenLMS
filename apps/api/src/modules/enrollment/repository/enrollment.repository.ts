@@ -1,7 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
-import { EnrollmentStatus, LessonProgressStatus } from '@openlms/types';
+import {
+  CoursePublishStatus,
+  EnrollmentStatus,
+  LessonProgressStatus,
+} from '@openlms/types';
 import { Enrollment, EnrollmentDocument } from '../schemas/enrollment.schema';
 import {
   LessonProgress,
@@ -86,17 +90,64 @@ export class EnrollmentRepository {
     tenantId: string,
     userId: string,
   ): Promise<Array<Record<string, any>>> {
+    if (!Types.ObjectId.isValid(tenantId) || !Types.ObjectId.isValid(userId)) {
+      return [];
+    }
+    const tenantObjId = new Types.ObjectId(tenantId);
+    const userObjId = new Types.ObjectId(userId);
+
     return this.enrollmentModel
-      .find({
-        tenant_id: new Types.ObjectId(tenantId),
-        user_id: new Types.ObjectId(userId),
-      })
-      .populate(
-        'course_id',
-        'slug title subtitle thumbnail_url category total_lessons access_type',
-      )
-      .sort({ updatedAt: -1 })
-      .lean()
+      .aggregate([
+        {
+          $match: {
+            tenant_id: tenantObjId,
+            user_id: userObjId,
+            status: { $in: [EnrollmentStatus.ACTIVE, EnrollmentStatus.COMPLETED] },
+          },
+        },
+        {
+          $lookup: {
+            from: 'courses',
+            let: { courseId: '$course_id' },
+            pipeline: [
+              {
+                $match: {
+                  $expr: {
+                    $and: [
+                      { $eq: ['$_id', '$$courseId'] },
+                      { $eq: ['$tenant_id', tenantObjId] },
+                    ],
+                  },
+                },
+              },
+              {
+                $project: {
+                  slug: 1,
+                  title: 1,
+                  subtitle: 1,
+                  thumbnail_url: 1,
+                  category: 1,
+                  total_lessons: 1,
+                  access_type: 1,
+                  status: 1,
+                },
+              },
+            ],
+            as: 'course_id',
+          },
+        },
+        { $unwind: '$course_id' },
+        {
+          $match: {
+            $or: [
+              { 'course_id.status': CoursePublishStatus.PUBLISHED },
+              { status: EnrollmentStatus.COMPLETED },
+              { progress_percent: { $gte: 100 } },
+            ],
+          },
+        },
+        { $sort: { updatedAt: -1 } },
+      ])
       .exec();
   }
 

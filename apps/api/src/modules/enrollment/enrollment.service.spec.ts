@@ -366,4 +366,43 @@ describe('EnrollmentService', () => {
       'https://cdn.example.com/poster.webp',
     );
   });
+
+  it('delegates listMyEnrollments filtering directly to the repository DB layer', async () => {
+    const dbRows = [
+      {
+        _id: 'enr-1',
+        status: EnrollmentStatus.ACTIVE,
+        course_id: {
+          _id: 'c-pub',
+          title: 'Published Course',
+          status: CoursePublishStatus.PUBLISHED,
+        },
+      },
+      {
+        _id: 'enr-2',
+        status: EnrollmentStatus.COMPLETED,
+        course_id: {
+          _id: 'c-completed-draft',
+          title: 'Completed Private Course',
+          status: CoursePublishStatus.DRAFT,
+        },
+      },
+    ];
+    const enrollmentRepoMock: any = {
+      findUserEnrollmentsWithCourse: jest.fn().mockResolvedValue(dbRows),
+    };
+
+    const service = new EnrollmentService(
+      enrollmentRepoMock,
+      {} as any,
+      {} as any,
+    );
+
+    const list = await service.listMyEnrollments(tenantId, 'user-1');
+    expect(enrollmentRepoMock.findUserEnrollmentsWithCourse).toHaveBeenCalledWith(
+      tenantId,
+      'user-1',
+    );
+    expect(list).toBe(dbRows);
+  });
 });
