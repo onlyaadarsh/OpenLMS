@@ -81,10 +81,9 @@ echo "Pulling image(s) for target '${DEPLOY_TARGET}': ${PULL_SERVICES[*]}"
 "${compose_cmd[@]}" pull "${PULL_SERVICES[@]}"
 
 if [ "${DEPLOY_TARGET}" = "all" ]; then
-  echo "Deploying OpenLMS application stack (api, web, caddy, video-worker)..."
+  echo "Deploying OpenLMS application stack (api, web, video-worker)..."
   "${compose_cmd[@]}" up -d --no-build --remove-orphans
 else
-  "${compose_cmd[@]}" up -d --no-build --no-deps caddy
   echo "Restarting only targeted service(s): ${PULL_SERVICES[*]}"
   "${compose_cmd[@]}" up -d --no-build --no-deps "${PULL_SERVICES[@]}"
 fi
@@ -136,7 +135,7 @@ done
 
 if [ "${api_ok}" != "true" ] || [ "${web_ok}" != "true" ] || [ "${worker_ok}" != "true" ]; then
   echo "ERROR: Deployment health check failed (api=${api_ok}, web=${web_ok}, worker=${worker_ok})." >&2
-  "${compose_cmd[@]}" logs --tail=80 "${PULL_SERVICES[@]}" caddy || true
+  "${compose_cmd[@]}" logs --tail=80 "${PULL_SERVICES[@]}" || true
   exit 1
 fi
 

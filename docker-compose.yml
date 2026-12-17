@@ -88,49 +88,6 @@ services:
     networks:
       - openlms-internal
 
-  caddy:
-    profiles:
-      - app
-    image: caddy:2-alpine
-    container_name: openlms-caddy
-    restart: unless-stopped
-    depends_on:
-      - web
-      - api
-    ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"
-    environment:
-      PLATFORM_BASE_DOMAIN: ${PLATFORM_BASE_DOMAIN:-openlms.billionlogic.com}
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data
-      - caddy_config:/config
-    networks:
-      - openlms-internal
-
-  caddy-api:
-    profiles:
-      - api
-    image: caddy:2-alpine
-    container_name: openlms-caddy-api
-    restart: unless-stopped
-    depends_on:
-      - api
-    ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"
-    environment:
-      API_DOMAIN: ${API_DOMAIN:-api.openlms.billionlogic.com}
-    volumes:
-      - ./Caddyfile.api:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data
-      - caddy_config:/config
-    networks:
-      - openlms-internal
-
   video-worker:
     profiles:
       - worker
@@ -157,10 +114,6 @@ services:
     networks:
       - openlms-internal
       - shared-infrastructure
-
-volumes:
-  caddy_data:
-  caddy_config:
 
 networks:
   openlms-internal:
