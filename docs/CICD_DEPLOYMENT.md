@@ -1,25 +1,29 @@
-# OpenLMS CI/CD Deployment Guide (Single-Server VPS Docker Stack)
+# OpenLMS CI/CD Deployment Guide (Release-Scoped & Single-Server VPS)
 
-This repository uses a two-stage GitHub Actions pipeline to build, test, and deploy the entire OpenLMS stack (`web`, `api`, `video-worker`, `caddy`, `mongodb`, and `redis`) onto your VPS:
-
-1. **Continuous Integration** ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml))
-   - Runs on every push, pull request, and merge group.
-   - Executes shared package builds (`@openlms/types`, `@openlms/theme`), monorepo typecheck, web lint, unit/security tests across all packages, production builds, and MongoDB + Redis E2E smoke tests (`scripts/e2e-smoke.mjs`).
-2. **Continuous Deployment** ([`.github/workflows/cd.yml`](../.github/workflows/cd.yml))
-   - Runs automatically on `main` after **OpenLMS Mandatory CI** succeeds, or manually via **Actions → OpenLMS Production CD → Run workflow**.
-   - Builds and pushes three versioned Docker images to GitHub Container Registry (GHCR):
-     - `ghcr.io/aadarshbabu/thecoderserver-api:<sha>` (+ `:latest`)
-     - `ghcr.io/aadarshbabu/thecoderserver-web:<sha>` (+ `:latest`)
-     - `ghcr.io/aadarshbabu/thecoderserver-worker:<sha>` (+ `:latest`)
-   - Syncs `docker-compose.yml`, `docker-compose.prod.yml`, `Caddyfile`, and [`scripts/deploy-vps.sh`](../scripts/deploy-vps.sh) to your VPS via SSH, pulls the new images, restarts `--profile app --profile worker`, and verifies both API (`http://127.0.0.1:4000/api/v1/test`) and Web (`http://127.0.0.1:3000/onboarding`) respond cleanly.
+This repository uses a two-stage GitHub Actions pipeline to test, build, and deploy OpenLMS (`web`, `api`, `video-worker`, `caddy`, `mongodb`, and `redis`) onto your VPS with independent release-tag control per component.
 
 ---
 
-## 1. Required GitHub Repository Secrets & Variables
+## 1. Release Tag & Trigger Strategy
+
+| Trigger / Tag | Builds | Deploys & Restarts on VPS |
+| :--- | :--- | :--- |
+| GitHub Release `web-v*` (e.g. `web-v1.0.0`) | `apps/web` only | `web` only (leaves `api` & `video-worker` untouched) |
+| GitHub Release `server-v*` or `api-v*` (e.g. `server-v1.0.0`) | `apps/api` only | `api` only (leaves `web` & `video-worker` untouched) |
+| GitHub Release `worker-v*` (e.g. `worker-v1.0.0`) | `apps/worker` only | `video-worker` only (leaves `web` & `api` untouched) |
+| GitHub Release `v*` or `all-v*` (e.g. `v1.0.0`) | `api`, `web`, `worker` | Full stack (`api`, `web`, `video-worker`, `caddy`, `mongodb`, `redis`) |
+| Push to `main` (after **OpenLMS Mandatory CI** passes) | `api`, `web`, `worker` | Full stack |
+| Manual (`workflow_dispatch`) | Chosen `target` (`all`, `web`, `server`, `worker`) | Chosen service(s) only |
+
+[`scripts/deploy-vps.sh`](../scripts/deploy-vps.sh) saves each service's active image tag in `/opt/openlms/.deploy.env` on your VPS, so releasing `web-v1.0.1` never overwrites or resets the running `api` or `video-worker` release tags.
+
+---
+
+## 2. Required GitHub Repository Secrets & Variables
 
 Configure under **GitHub → Settings → Secrets and variables → Actions**:
 
-### Repository Secrets (Required)
+### Repository Secrets
 | Secret | Required | Description |
 | :--- | :---: | :--- |
 | `VPS_HOST` | Yes | Public IP or hostname of your VPS |
@@ -40,7 +44,7 @@ Configure under **GitHub → Settings → Secrets and variables → Actions**:
 
 ---
 
-## 2. One-Time VPS Preparation (`/opt/openlms`)
+## 3. One-Time VPS Preparation (`/opt/openlms`)
 
 1. Install Docker Engine + Docker Compose v2 and allow inbound TCP ports `80`, `443` (HTTP/HTTPS + Caddy On-Demand TLS), and `22` (SSH).
 2. Create the deploy directory and place your production env file there:
@@ -53,7 +57,9 @@ Configure under **GitHub → Settings → Secrets and variables → Actions**:
 
 ---
 
-## 3. Manual Deploys & Rollbacks
+## 4. Fast Per-Service Rollbacks
 
-- **Manual deploy:** Go to **Actions → OpenLMS Production CD → Run workflow** (optionally pass a specific `ref` or commit SHA).
-- **Rollback:** Re-run a prior successful **OpenLMS Production CD** workflow run, or trigger **Run workflow** with `ref=<previous-commit-sha>`.
+Because every release tag pushes an immutable GHCR tag (`web-v1.0.0`, `server-v1.0.0`, `worker-v1.0.0`):
+- **Rollback Frontend only:** Re-run the previous `web-v*` release workflow or run **Actions → OpenLMS Production CD → Run workflow** with `target=web` and `ref=web-v1.0.0`.
+- **Rollback Backend API only:** Run **OpenLMS Production CD** with `target=server` and `ref=server-v1.0.0`.
+- **Rollback Worker only:** Run **OpenLMS Production CD** with `target=worker` and `ref=worker-v1.0.0`.
