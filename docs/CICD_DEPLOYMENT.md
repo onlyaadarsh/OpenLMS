@@ -1,6 +1,6 @@
 # OpenLMS CI/CD Deployment Guide (Release-Scoped & Single-Server VPS)
 
-This repository uses a two-stage GitHub Actions pipeline to test, build, and deploy OpenLMS (`web`, `api`, `video-worker`, `caddy`, `mongodb`, and `redis`) onto your VPS with independent release-tag control per component.
+This repository uses a two-stage GitHub Actions pipeline to test, build, and deploy OpenLMS (`web`, `api`, `video-worker`) onto your VPS behind your existing Nginx reverse proxy with independent release-tag control per component.
 
 ---
 
@@ -11,7 +11,7 @@ This repository uses a two-stage GitHub Actions pipeline to test, build, and dep
 | GitHub Release `web-v*` (e.g. `web-v1.0.0`) | `apps/web` only | `web` only (leaves `api` & `video-worker` untouched) |
 | GitHub Release `server-v*` or `api-v*` (e.g. `server-v1.0.0`) | `apps/api` only | `api` only (leaves `web` & `video-worker` untouched) |
 | GitHub Release `worker-v*` (e.g. `worker-v1.0.0`) | `apps/worker` only | `video-worker` only (leaves `web` & `api` untouched) |
-| GitHub Release `v*` or `all-v*` (e.g. `v1.0.0`) | `api`, `web`, `worker` | Full stack (`api`, `web`, `video-worker`, `caddy`, `mongodb`, `redis`) |
+| GitHub Release `v*` or `all-v*` (e.g. `v1.0.0`) | `api`, `web`, `worker` | Full app stack (`api`, `web`, `video-worker`) |
 | Push to `main` (after **OpenLMS Mandatory CI** passes) | `api`, `web`, `worker` | Full stack |
 | Manual (`workflow_dispatch`) | Chosen `target` (`all`, `web`, `server`, `worker`) | Chosen service(s) only |
 
@@ -39,7 +39,7 @@ Configure under **GitHub → Settings → Secrets and variables → Actions**:
 | :--- | :--- | :--- |
 | `NEXT_PUBLIC_ROOT_DOMAIN` | `openlms.billionlogic.com` | Root SaaS domain baked into Next.js web build |
 | `PLATFORM_BASE_DOMAIN` | `openlms.billionlogic.com` | Base tenant domain baked into Next.js web build |
-| `NEXT_PUBLIC_API_URL` | `https://openlms.billionlogic.com` | Public browser origin (Caddy routes `/api/v1/*` to `api`) |
+| `NEXT_PUBLIC_API_URL` | `https://openlms.billionlogic.com` | Public browser origin (Nginx routes `/api/v1/*` to `api`) |
 | `API_INTERNAL_URL` | `http://api:4000` | Docker internal URL used by Next.js SSR & middleware |
 | `DOCKER_PLATFORMS` | `linux/arm64` | Target Docker platform(s) (defaults to `linux/arm64` for ARM64 VPS; set to `linux/amd64` or `linux/amd64,linux/arm64` if needed) |
 
@@ -47,19 +47,19 @@ Configure under **GitHub → Settings → Secrets and variables → Actions**:
 
 ## 3. One-Time VPS Preparation (`/home/ubuntu/openlms`)
 
-1. Install Docker Engine + Docker Compose v2 and allow inbound TCP ports `80`, `443` (HTTP/HTTPS + Caddy On-Demand TLS), and `22` (SSH).
+1. Install Docker Engine + Docker Compose v2 and allow inbound TCP ports `80`, `443` (HTTP/HTTPS via your host Nginx), and `22` (SSH).
 2. Create the deploy directory and place your production env file there:
    ```bash
    mkdir -p /home/ubuntu/openlms
    ```
    Copy your configured `.env.production` to `/home/ubuntu/openlms/.env.production` (do not commit real secrets to Git).
-   - **Shared Infra (`common-infra` on `shared-infrastructure`):** `api` and `video-worker` attach directly to the external `shared-infrastructure` Docker network (`web` and `caddy` stay isolated on `openlms-internal`).
+   - **Shared Infra (`common-infra` on `shared-infrastructure`):** `api` and `video-worker` attach directly to the external `shared-infrastructure` Docker network (`web` stays isolated on `openlms-internal`).
    - To reuse your shared `shared-redis` container over `shared-infrastructure` (plain TCP `6379` inside the network, NOT TLS port `6380`), set in `/home/ubuntu/openlms/.env.production`:
      ```env
      REDIS_URL=redis://:<REDIS_PASSWORD>@shared-redis:6379
      ```
    - To reuse your centralized MongoDB on `shared-infrastructure` (`shared-mongodb` from `common-infra/compose.infrastructure.yml`), set `MONGODB_URI=mongodb://shared-mongodb:27017/coder?directConnection=true`. Otherwise `scripts/deploy-vps.sh` starts `mongodb` from `docker-compose.yml` when `MONGODB_URI` points to `mongodb://mongodb:...`.
-3. Point DNS records (`openlms.billionlogic.com`, `*.openlms.billionlogic.com` or custom tenant `CNAME` targets) to your VPS IP so Caddy (`Caddyfile`) automatically provisions HTTPS via On-Demand TLS.
+3. Point DNS records (`openlms.billionlogic.com`, `*.openlms.billionlogic.com` or custom tenant `CNAME` targets) to your VPS IP and configure host Nginx to proxy `/api/v1/*` to `127.0.0.1:4100` and `/*` to `127.0.0.1:3100`.
 
 ---
 
