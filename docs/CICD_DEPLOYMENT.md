@@ -15,7 +15,7 @@ This repository uses a two-stage GitHub Actions pipeline to test, build, and dep
 | Push to `main` (after **OpenLMS Mandatory CI** passes) | `api`, `web`, `worker` | Full stack |
 | Manual (`workflow_dispatch`) | Chosen `target` (`all`, `web`, `server`, `worker`) | Chosen service(s) only |
 
-[`scripts/deploy-vps.sh`](../scripts/deploy-vps.sh) saves each service's active image tag in `/opt/openlms/.deploy.env` on your VPS, so releasing `web-v1.0.1` never overwrites or resets the running `api` or `video-worker` release tags.
+[`scripts/deploy-vps.sh`](../scripts/deploy-vps.sh) saves each service's active image tag in `/home/ubuntu/openlms/.deploy.env` on your VPS, so releasing `web-v1.0.1` never overwrites or resets the running `api` or `video-worker` release tags.
 
 ---
 
@@ -30,7 +30,7 @@ Configure under **GitHub → Settings → Secrets and variables → Actions**:
 | `VPS_USER` | Yes | SSH user with Docker permission (e.g. `ubuntu` or `deploy`) |
 | `VPS_SSH_KEY` | Yes | Private SSH key matching `~/.ssh/authorized_keys` on your VPS |
 | `VPS_PORT` | No | SSH port (defaults to `22`) |
-| `VPS_DEPLOY_DIR` | No | Target directory on VPS (defaults to `/opt/openlms`) |
+| `VPS_DEPLOY_DIR` | No | Target directory on VPS (defaults to `/home/ubuntu/openlms`) |
 | `GHCR_USERNAME` | No | GitHub username for private GHCR pulls (defaults to repo owner) |
 | `GHCR_PULL_TOKEN` | Cond. | GitHub PAT (`read:packages`) required if your GHCR packages are private |
 
@@ -44,15 +44,14 @@ Configure under **GitHub → Settings → Secrets and variables → Actions**:
 
 ---
 
-## 3. One-Time VPS Preparation (`/opt/openlms`)
+## 3. One-Time VPS Preparation (`/home/ubuntu/openlms`)
 
 1. Install Docker Engine + Docker Compose v2 and allow inbound TCP ports `80`, `443` (HTTP/HTTPS + Caddy On-Demand TLS), and `22` (SSH).
 2. Create the deploy directory and place your production env file there:
    ```bash
-   sudo mkdir -p /opt/openlms
-   sudo chown -R "$USER:$USER" /opt/openlms
+   mkdir -p /home/ubuntu/openlms
    ```
-   Copy your configured `.env.production` to `/opt/openlms/.env.production` (do not commit real secrets to Git).
+   Copy your configured `.env.production` to `/home/ubuntu/openlms/.env.production` (do not commit real secrets to Git).
 3. Point DNS records (`openlms.billionlogic.com`, `*.openlms.billionlogic.com` or custom tenant `CNAME` targets) to your VPS IP so Caddy (`Caddyfile`) automatically provisions HTTPS via On-Demand TLS.
 
 ---
