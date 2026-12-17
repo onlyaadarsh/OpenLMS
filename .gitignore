@@ -66,3 +66,5 @@ Thumbs.db
 **/.env.development.local
 .vercel
 .env*
+!.env.example
+!**/.env.example

@@ -41,8 +41,15 @@ if [ -n "${GHCR_PULL_TOKEN:-}" ] && [ -n "${GHCR_USERNAME:-}" ]; then
   printf '%s\n' "${GHCR_PULL_TOKEN}" | docker login ghcr.io -u "${GHCR_USERNAME}" --password-stdin
 fi
 
+# Ensure shared infrastructure Docker network exists before app compose starts
+if ! docker network inspect shared-infrastructure >/dev/null 2>&1; then
+  echo "Creating external Docker network 'shared-infrastructure'..."
+  docker network create shared-infrastructure
+fi
+
 compose_cmd=(
   docker compose
+  -p openlms
   -f docker-compose.yml
   -f docker-compose.prod.yml
   --env-file "${ENV_FILE}"
@@ -73,11 +80,10 @@ echo "Pulling image(s) for target '${DEPLOY_TARGET}': ${PULL_SERVICES[*]}"
 "${compose_cmd[@]}" pull "${PULL_SERVICES[@]}"
 
 if [ "${DEPLOY_TARGET}" = "all" ]; then
-  echo "Deploying full stack (mongodb, redis, api, web, caddy, video-worker)..."
-  "${compose_cmd[@]}" up -d --no-build --remove-orphans
+  echo "Deploying OpenLMS application stack (api, web, caddy, video-worker)..."
+  "${compose_cmd[@]}" up -d --no-build --no-deps --remove-orphans api web video-worker caddy
 else
-  # Ensure shared infrastructure is running on first deploy, then update only the targeted service
-  "${compose_cmd[@]}" up -d --no-build mongodb redis caddy
+  "${compose_cmd[@]}" up -d --no-build --no-deps caddy
   echo "Restarting only targeted service(s): ${PULL_SERVICES[*]}"
   "${compose_cmd[@]}" up -d --no-build --no-deps "${PULL_SERVICES[@]}"
 fi
