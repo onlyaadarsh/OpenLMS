@@ -1,29 +1,9 @@
 services:
   api:
-    image: ${API_IMAGE:-ghcr.io/aadarshbabu/thecoderserver-api:latest}
-    networks:
-      - openlms-internal
-      - shared-infrastructure
-    extra_hosts:
-      - 'host.docker.internal:host-gateway'
+    image: ${API_IMAGE:-ghcr.io/onlyaadarsh/thecoderserver-api:latest}
 
   web:
-    image: ${WEB_IMAGE:-ghcr.io/aadarshbabu/thecoderserver-web:latest}
-    networks:
-      - openlms-internal
+    image: ${WEB_IMAGE:-ghcr.io/onlyaadarsh/thecoderserver-web:latest}
 
   video-worker:
-    image: ${WORKER_IMAGE:-ghcr.io/aadarshbabu/thecoderserver-worker:latest}
-    networks:
-      - openlms-internal
-      - shared-infrastructure
-    extra_hosts:
-      - 'host.docker.internal:host-gateway'
-
-networks:
-  openlms-internal:
-    name: openlms-internal
-    driver: bridge
-  shared-infrastructure:
-    external: true
-    name: shared-infrastructure
+    image: ${WORKER_IMAGE:-ghcr.io/onlyaadarsh/thecoderserver-worker:latest}

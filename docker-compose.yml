@@ -1,26 +1,4 @@
 services:
-  mongodb:
-    image: mongo:7
-    container_name: openlms-mongodb
-    restart: unless-stopped
-    ports:
-      - '27017:27017'
-    volumes:
-      - openlms_mongo_data:/data/db
-    networks:
-      - openlms-internal
-
-  redis:
-    image: redis:7-alpine
-    container_name: openlms-redis
-    restart: unless-stopped
-    ports:
-      - '6379:6379'
-    volumes:
-      - openlms_redis_data:/data
-    networks:
-      - openlms-internal
-
   api:
     profiles:
       - api
@@ -30,11 +8,8 @@ services:
       dockerfile: apps/api/Dockerfile
     container_name: openlms-api
     restart: unless-stopped
-    depends_on:
-      - mongodb
-      - redis
     ports:
-      - '4000:4000'
+      - "127.0.0.1:${API_HOST_PORT:-4100}:4000"
     environment:
       NODE_ENV: ${NODE_ENV:-production}
       PORT: ${PORT:-4000}
@@ -49,9 +24,9 @@ services:
       VERCEL_AUTH_TOKEN: ${VERCEL_AUTH_TOKEN:-}
       VERCEL_PROJECT_ID: ${VERCEL_PROJECT_ID:-}
       VERCEL_TEAM_ID: ${VERCEL_TEAM_ID:-}
-      MONGODB_URI: ${MONGODB_URI:-mongodb://mongodb:27017/coder?directConnection=true}
+      MONGODB_URI: ${MONGODB_URI:-mongodb://shared-mongodb:27017/coder?directConnection=true}
       DB_NAME: ${DB_NAME:-coder}
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+      REDIS_URL: ${REDIS_URL:-redis://shared-redis:6379}
       VIDEO_QUEUE_NAME: ${VIDEO_QUEUE_NAME:-video-transcoding}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-replace-with-strong-random-jwt-secret}
       JWT_EXPIRATION_TIME: ${JWT_EXPIRATION_TIME:-24h}
@@ -83,6 +58,7 @@ services:
       - ./apps/api/uploads:/app/uploads
     networks:
       - openlms-internal
+      - shared-infrastructure
 
   web:
     profiles:
@@ -100,7 +76,7 @@ services:
     depends_on:
       - api
     ports:
-      - '3000:3000'
+      - "127.0.0.1:${WEB_HOST_PORT:-3100}:3000"
     environment:
       NODE_ENV: production
       HOSTNAME: 0.0.0.0
@@ -122,9 +98,9 @@ services:
       - web
       - api
     ports:
-      - '80:80'
-      - '443:443'
-      - '443:443/udp'
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
     environment:
       PLATFORM_BASE_DOMAIN: ${PLATFORM_BASE_DOMAIN:-openlms.billionlogic.com}
     volumes:
@@ -143,9 +119,9 @@ services:
     depends_on:
       - api
     ports:
-      - '80:80'
-      - '443:443'
-      - '443:443/udp'
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
     environment:
       API_DOMAIN: ${API_DOMAIN:-api.openlms.billionlogic.com}
     volumes:
@@ -163,12 +139,9 @@ services:
       dockerfile: apps/worker/Dockerfile
     container_name: openlms-video-worker
     restart: unless-stopped
-    depends_on:
-      - mongodb
-      - redis
     environment:
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
-      MONGODB_URI: ${MONGODB_URI:-mongodb://mongodb:27017/coder?directConnection=true}
+      REDIS_URL: ${REDIS_URL:-redis://shared-redis:6379}
+      MONGODB_URI: ${MONGODB_URI:-mongodb://shared-mongodb:27017/coder?directConnection=true}
       DB_NAME: ${DB_NAME:-coder}
       STORAGE_PROVIDER: ${STORAGE_PROVIDER:-local}
       LOCAL_UPLOAD_PATH: /app/uploads
@@ -183,10 +156,9 @@ services:
       - ./apps/api/uploads:/app/uploads
     networks:
       - openlms-internal
+      - shared-infrastructure
 
 volumes:
-  openlms_mongo_data:
-  openlms_redis_data:
   caddy_data:
   caddy_config:
 
@@ -194,3 +166,6 @@ networks:
   openlms-internal:
     name: openlms-internal
     driver: bridge
+  shared-infrastructure:
+    external: true
+    name: shared-infrastructure
