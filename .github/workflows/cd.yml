@@ -290,6 +290,7 @@ jobs:
           VPS_PORT: ${{ secrets.VPS_PORT || '22' }}
           VPS_DEPLOY_DIR: ${{ secrets.VPS_DEPLOY_DIR || '/home/ubuntu/openlms' }}
           DEPLOY_TARGET: ${{ needs.prepare.outputs.target }}
+          GHCR_REPO_LOWER: ${{ needs.prepare.outputs.repo_lower }}
           NEW_API_IMAGE: ${{ needs.prepare.outputs.deploy_api == 'true' && needs.prepare.outputs.api_image || '' }}
           NEW_WEB_IMAGE: ${{ needs.prepare.outputs.deploy_web == 'true' && needs.prepare.outputs.web_image || '' }}
           NEW_WORKER_IMAGE: ${{ needs.prepare.outputs.deploy_worker == 'true' && needs.prepare.outputs.worker_image || '' }}
@@ -300,6 +301,7 @@ jobs:
             "chmod +x '${VPS_DEPLOY_DIR}/scripts/deploy-vps.sh' && \
              DEPLOY_DIR='${VPS_DEPLOY_DIR}' \
              DEPLOY_TARGET='${DEPLOY_TARGET}' \
+             GHCR_REPO_LOWER='${GHCR_REPO_LOWER}' \
              NEW_API_IMAGE='${NEW_API_IMAGE}' \
              NEW_WEB_IMAGE='${NEW_WEB_IMAGE}' \
              NEW_WORKER_IMAGE='${NEW_WORKER_IMAGE}' \

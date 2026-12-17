@@ -3,9 +3,9 @@
 Always respect the user's shared-VPS vs. local-dev infrastructure architecture when modifying Docker, networking, environment configs, or CI/CD workflows:
 
 1. **Local Development vs. Centralized Shared Infra**
-   - `docker-compose.yml` stays complete for local development (`mongodb` and `redis` on `openlms-internal` without requiring any external Docker network, so `docker compose up -d` works out of the box locally).
+   - `compose.development.yml` stays complete for local development (`mongodb` and `redis` on `openlms-internal` without requiring any external Docker network, so `docker compose -f compose.development.yml up -d` works out of the box locally).
+   - `docker-compose.yml` is strictly the app-only stack (`api`, `web`, `caddy`, `caddy-api`, `video-worker`) wired to `shared-infrastructure` (`shared-mongodb`, `shared-redis`) — no bundled `mongodb` or `redis` containers.
    - Centralized monolithic shared infrastructure lives outside this repo at `/Users/aadarsh/dev/infra/common-infra` (deployed on VPS at `/opt/onelink/infra/compose.infrastructure.yml`). Do not create duplicate infra compose files inside OpenLMS.
-   - Production overrides (`docker-compose.prod.yml`) attach OpenLMS backend services to the VPS's shared infrastructure network without breaking local development.
 
 2. **Docker Networking Model**
    - External shared network in production (`docker-compose.prod.yml`) & `common-infra/compose.infrastructure.yml`: `shared-infrastructure` (`external: true`, `name: shared-infrastructure`).

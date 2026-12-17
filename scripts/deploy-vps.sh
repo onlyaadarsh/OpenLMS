@@ -5,8 +5,8 @@ DEPLOY_DIR="${DEPLOY_DIR:-/home/ubuntu/openlms}"
 ENV_FILE="${ENV_FILE:-${DEPLOY_DIR}/.env.production}"
 DEPLOY_STATE_FILE="${DEPLOY_STATE_FILE:-${DEPLOY_DIR}/.deploy.env}"
 DEPLOY_TARGET="${DEPLOY_TARGET:-all}"
-API_HEALTH_URL="${API_HEALTH_URL:-http://127.0.0.1:4000/api/v1/test}"
-WEB_HEALTH_URL="${WEB_HEALTH_URL:-http://127.0.0.1:3000/onboarding}"
+API_HEALTH_URL="${API_HEALTH_URL:-http://127.0.0.1:${API_HOST_PORT:-4100}/api/v1/test}"
+WEB_HEALTH_URL="${WEB_HEALTH_URL:-http://127.0.0.1:${WEB_HOST_PORT:-3100}/onboarding}"
 
 cd "${DEPLOY_DIR}"
 
@@ -27,9 +27,10 @@ if [ -n "${NEW_API_IMAGE:-}" ]; then API_IMAGE="${NEW_API_IMAGE}"; fi
 if [ -n "${NEW_WEB_IMAGE:-}" ]; then WEB_IMAGE="${NEW_WEB_IMAGE}"; fi
 if [ -n "${NEW_WORKER_IMAGE:-}" ]; then WORKER_IMAGE="${NEW_WORKER_IMAGE}"; fi
 
-export API_IMAGE="${API_IMAGE:-ghcr.io/onlyaadarsh/thecoderserver-api:latest}"
-export WEB_IMAGE="${WEB_IMAGE:-ghcr.io/onlyaadarsh/thecoderserver-web:latest}"
-export WORKER_IMAGE="${WORKER_IMAGE:-ghcr.io/onlyaadarsh/thecoderserver-worker:latest}"
+DEFAULT_REPO_LOWER="${GHCR_REPO_LOWER:-onlyaadarsh/thecoderserver}"
+export API_IMAGE="${API_IMAGE:-ghcr.io/${DEFAULT_REPO_LOWER}-api:latest}"
+export WEB_IMAGE="${WEB_IMAGE:-ghcr.io/${DEFAULT_REPO_LOWER}-web:latest}"
+export WORKER_IMAGE="${WORKER_IMAGE:-ghcr.io/${DEFAULT_REPO_LOWER}-worker:latest}"
 
 cat > "${DEPLOY_STATE_FILE}" <<EOF
 API_IMAGE=${API_IMAGE}
@@ -81,7 +82,7 @@ echo "Pulling image(s) for target '${DEPLOY_TARGET}': ${PULL_SERVICES[*]}"
 
 if [ "${DEPLOY_TARGET}" = "all" ]; then
   echo "Deploying OpenLMS application stack (api, web, caddy, video-worker)..."
-  "${compose_cmd[@]}" up -d --no-build --no-deps --remove-orphans api web video-worker caddy
+  "${compose_cmd[@]}" up -d --no-build --remove-orphans
 else
   "${compose_cmd[@]}" up -d --no-build --no-deps caddy
   echo "Restarting only targeted service(s): ${PULL_SERVICES[*]}"
