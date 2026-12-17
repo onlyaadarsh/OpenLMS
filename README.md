@@ -20,7 +20,7 @@ OpenLMS/
 ├── docs/
 │   ├── OPENLMS_ARCHITECTURE.md     # Architectural blueprint & security/roadmap design
 │   └── IMPLEMENTATION_GUIDE.md     # Implemented modules, API endpoints, schemas & routes
-├── docker-compose.yml       # Local MongoDB 7 + Redis 7 services
+├── docker-compose.yml       # Local dev & full OpenLMS Docker Compose stack
 ├── pnpm-workspace.yaml
 └── turbo.json
 ```
@@ -52,7 +52,7 @@ OpenLMS/
 
 - **Node.js** >= 20
 - **pnpm** `10.x`
-- **MongoDB** (and optional **Redis**) — included in [`docker-compose.yml`](./docker-compose.yml)
+- **MongoDB** (and optional **Redis**) — included in [`docker-compose.yml`](./docker-compose.yml) for local dev (or shared via `common-infra` in production)
 
 ### 2. Install & Configure Environment
 
@@ -78,7 +78,7 @@ Key environment variables in `apps/api/.env.development`:
 ### 3. Start Local Infrastructure & Dev Servers
 
 ```bash
-# Optional: start MongoDB & Redis via Docker
+# Optional: start local MongoDB & Redis via Docker for development
 docker compose up -d
 
 # Build shared workspace packages first (if not yet built)

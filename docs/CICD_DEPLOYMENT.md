@@ -53,6 +53,12 @@ Configure under **GitHub → Settings → Secrets and variables → Actions**:
    mkdir -p /home/ubuntu/openlms
    ```
    Copy your configured `.env.production` to `/home/ubuntu/openlms/.env.production` (do not commit real secrets to Git).
+   - **Shared Infra (`common-infra` on `shared-infrastructure`):** `api` and `video-worker` attach directly to the external `shared-infrastructure` Docker network (`web` and `caddy` stay isolated on `openlms-internal`).
+   - To reuse your shared `shared-redis` container over `shared-infrastructure` (plain TCP `6379` inside the network, NOT TLS port `6380`), set in `/home/ubuntu/openlms/.env.production`:
+     ```env
+     REDIS_URL=redis://:<REDIS_PASSWORD>@shared-redis:6379
+     ```
+   - To reuse your centralized MongoDB on `shared-infrastructure` (`shared-mongodb` from `common-infra/compose.infrastructure.yml`), set `MONGODB_URI=mongodb://shared-mongodb:27017/coder?directConnection=true`. Otherwise `scripts/deploy-vps.sh` starts `mongodb` from `docker-compose.yml` when `MONGODB_URI` points to `mongodb://mongodb:...`.
 3. Point DNS records (`openlms.billionlogic.com`, `*.openlms.billionlogic.com` or custom tenant `CNAME` targets) to your VPS IP so Caddy (`Caddyfile`) automatically provisions HTTPS via On-Demand TLS.
 
 ---
