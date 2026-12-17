@@ -259,7 +259,7 @@ jobs:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
           VPS_PORT: ${{ secrets.VPS_PORT || '22' }}
-          VPS_DEPLOY_DIR: ${{ secrets.VPS_DEPLOY_DIR || '/opt/openlms' }}
+          VPS_DEPLOY_DIR: ${{ secrets.VPS_DEPLOY_DIR || '/home/ubuntu/openlms' }}
         run: |
           ssh -o StrictHostKeyChecking=accept-new -p "${VPS_PORT}" "${VPS_USER}@${VPS_HOST}" "mkdir -p '${VPS_DEPLOY_DIR}/scripts'"
           scp -o StrictHostKeyChecking=accept-new -P "${VPS_PORT}" \
@@ -276,7 +276,7 @@ jobs:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
           VPS_PORT: ${{ secrets.VPS_PORT || '22' }}
-          VPS_DEPLOY_DIR: ${{ secrets.VPS_DEPLOY_DIR || '/opt/openlms' }}
+          VPS_DEPLOY_DIR: ${{ secrets.VPS_DEPLOY_DIR || '/home/ubuntu/openlms' }}
           DEPLOY_TARGET: ${{ needs.prepare.outputs.target }}
           NEW_API_IMAGE: ${{ needs.prepare.outputs.deploy_api == 'true' && needs.prepare.outputs.api_image || '' }}
           NEW_WEB_IMAGE: ${{ needs.prepare.outputs.deploy_web == 'true' && needs.prepare.outputs.web_image || '' }}

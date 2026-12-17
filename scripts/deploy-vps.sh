@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-DEPLOY_DIR="${DEPLOY_DIR:-/opt/openlms}"
+DEPLOY_DIR="${DEPLOY_DIR:-/home/ubuntu/openlms}"
 ENV_FILE="${ENV_FILE:-${DEPLOY_DIR}/.env.production}"
 DEPLOY_STATE_FILE="${DEPLOY_STATE_FILE:-${DEPLOY_DIR}/.deploy.env}"
 DEPLOY_TARGET="${DEPLOY_TARGET:-all}"
@@ -27,9 +27,9 @@ if [ -n "${NEW_API_IMAGE:-}" ]; then API_IMAGE="${NEW_API_IMAGE}"; fi
 if [ -n "${NEW_WEB_IMAGE:-}" ]; then WEB_IMAGE="${NEW_WEB_IMAGE}"; fi
 if [ -n "${NEW_WORKER_IMAGE:-}" ]; then WORKER_IMAGE="${NEW_WORKER_IMAGE}"; fi
 
-export API_IMAGE="${API_IMAGE:-ghcr.io/aadarshbabu/thecoderserver-api:latest}"
-export WEB_IMAGE="${WEB_IMAGE:-ghcr.io/aadarshbabu/thecoderserver-web:latest}"
-export WORKER_IMAGE="${WORKER_IMAGE:-ghcr.io/aadarshbabu/thecoderserver-worker:latest}"
+export API_IMAGE="${API_IMAGE:-ghcr.io/onlyaadarsh/thecoderserver-api:latest}"
+export WEB_IMAGE="${WEB_IMAGE:-ghcr.io/onlyaadarsh/thecoderserver-web:latest}"
+export WORKER_IMAGE="${WORKER_IMAGE:-ghcr.io/onlyaadarsh/thecoderserver-worker:latest}"
 
 cat > "${DEPLOY_STATE_FILE}" <<EOF
 API_IMAGE=${API_IMAGE}
