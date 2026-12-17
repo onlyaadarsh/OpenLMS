@@ -41,6 +41,7 @@ Configure under **GitHub → Settings → Secrets and variables → Actions**:
 | `PLATFORM_BASE_DOMAIN` | `openlms.billionlogic.com` | Base tenant domain baked into Next.js web build |
 | `NEXT_PUBLIC_API_URL` | `https://openlms.billionlogic.com` | Public browser origin (Caddy routes `/api/v1/*` to `api`) |
 | `API_INTERNAL_URL` | `http://api:4000` | Docker internal URL used by Next.js SSR & middleware |
+| `DOCKER_PLATFORMS` | `linux/arm64` | Target Docker platform(s) (defaults to `linux/arm64` for ARM64 VPS; set to `linux/amd64` or `linux/amd64,linux/arm64` if needed) |
 
 ---
 
