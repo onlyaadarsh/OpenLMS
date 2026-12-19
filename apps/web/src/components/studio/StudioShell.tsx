@@ -26,6 +26,7 @@ import {
 import { TenantPlan, TenantRole } from '@openlms/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { UserAvatar } from '@/components/ui/user-avatar';
 import { ThemeModeToggle } from '@/components/tenant/SiteChrome';
 import { StudioPageSkeleton } from '@/components/studio/StudioPageSkeleton';
 import { useTenantContext, useTenantCopy } from '@/components/tenant/TenantContext';
@@ -399,18 +400,13 @@ export function StudioShell({ children }: { children: React.ReactNode }) {
             onClick={() => setMobileNavOpen(false)}
             className="flex min-w-0 flex-1 items-center gap-2 rounded-md py-0.5 transition-colors hover:text-primary"
           >
-            {actor.profilePictureUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={actor.profilePictureUrl}
-                alt={actor.firstName || 'Profile'}
-                className="h-7 w-7 shrink-0 rounded-full border border-border object-cover"
-              />
-            ) : (
-              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[11px] font-bold text-primary">
-                {(actor.firstName || actor.email || 'M').charAt(0).toUpperCase()}
-              </span>
-            )}
+            <UserAvatar
+              src={actor.profilePictureUrl}
+              name={[actor.firstName, actor.lastName].filter(Boolean).join(' ').trim()}
+              email={actor.email}
+              alt={actor.firstName || 'Profile'}
+              textClassName="text-[11px]"
+            />
             <div className="min-w-0">
               <p className="truncate text-xs font-medium text-foreground">
                 {actor.firstName

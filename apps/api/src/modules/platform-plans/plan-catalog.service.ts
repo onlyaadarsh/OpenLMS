@@ -125,6 +125,7 @@ export class PlanCatalogService implements OnModuleInit {
         maxVideoBytes: item.maxVideoBytes,
         customDomains: item.customDomains,
         edgeHosting: item.edgeHosting,
+        customAuthProviders: item.customAuthProviders ?? true,
         hostingTarget: item.hostingTarget,
         features: item.features,
       };
@@ -157,6 +158,7 @@ export class PlanCatalogService implements OnModuleInit {
       maxVideoBytes: Number(doc.max_video_bytes ?? 100 * 1024 * 1024),
       customDomains: Boolean(doc.custom_domains),
       edgeHosting: Boolean(doc.edge_hosting),
+      customAuthProviders: doc.custom_auth_providers !== false,
       hostingTarget: doc.hosting_target === 'vercel' ? 'vercel' : 'vps',
       features: Array.isArray(doc.features) ? doc.features.map(String) : [],
     };
@@ -194,6 +196,7 @@ export class PlanCatalogService implements OnModuleInit {
             max_video_bytes: plan.maxVideoBytes,
             custom_domains: plan.customDomains,
             edge_hosting: plan.edgeHosting,
+            custom_auth_providers: plan.customAuthProviders !== false,
             hosting_target: plan.hostingTarget,
             features: plan.features,
             source,

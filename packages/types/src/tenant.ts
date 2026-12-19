@@ -39,6 +39,7 @@ export interface PlanEntitlements {
   maxVideoBytes: number;
   customDomains: boolean;
   edgeHosting: boolean;
+  customAuthProviders?: boolean;
   hostingTarget: TenantEdgeHostingTarget;
   features: string[];
 }
@@ -60,6 +61,7 @@ export const PLAN_ENTITLEMENTS: Record<CanonicalTenantPlan, PlanEntitlements> = 
     maxVideoBytes: 100 * 1024 * 1024,
     customDomains: false,
     edgeHosting: false,
+    customAuthProviders: false,
     hostingTarget: 'vps',
     features: [
       'Up to 1 demo academy workspace',
@@ -85,6 +87,7 @@ export const PLAN_ENTITLEMENTS: Record<CanonicalTenantPlan, PlanEntitlements> = 
     maxVideoBytes: 2 * 1024 * 1024 * 1024,
     customDomains: true,
     edgeHosting: false,
+    customAuthProviders: true,
     hostingTarget: 'vps',
     features: [
       'Up to 1 academy workspace',
@@ -111,6 +114,7 @@ export const PLAN_ENTITLEMENTS: Record<CanonicalTenantPlan, PlanEntitlements> = 
     maxVideoBytes: 5 * 1024 * 1024 * 1024,
     customDomains: true,
     edgeHosting: true,
+    customAuthProviders: true,
     hostingTarget: 'vercel',
     features: [
       'Up to 2 academy workspaces',
@@ -136,6 +140,7 @@ export const PLAN_ENTITLEMENTS: Record<CanonicalTenantPlan, PlanEntitlements> = 
     maxVideoBytes: 5 * 1024 * 1024 * 1024,
     customDomains: true,
     edgeHosting: true,
+    customAuthProviders: true,
     hostingTarget: 'vercel',
     features: [
       'Up to 3 academy workspaces',
@@ -270,6 +275,7 @@ export const PlatformPlanDefinitionSchema = z.object({
   maxVideoBytes: z.number().int().min(1024 * 1024),
   customDomains: z.boolean().default(false),
   edgeHosting: z.boolean().default(false),
+  customAuthProviders: z.boolean().optional().default(true),
   hostingTarget: z.enum(['vps', 'vercel']).default('vps'),
   features: z.array(z.string().trim().min(1)).default([]),
 });

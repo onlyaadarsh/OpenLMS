@@ -23,6 +23,7 @@ import {
 } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { UserAvatar } from '@/components/ui/user-avatar';
 import { useTenantContext } from '@/components/tenant/TenantContext';
 import {
   buildTenantClientHeaders,
@@ -152,7 +153,6 @@ export function UserProfileEditor({
 
   const fullName =
     [firstName, lastName].filter(Boolean).join(' ').trim() || actor.email;
-  const initials = fullName.charAt(0).toUpperCase();
   const roleBadges = formatRoleBadges(actor.isSuperAdmin, actor.roles);
 
   return (
@@ -178,18 +178,14 @@ export function UserProfileEditor({
         <form onSubmit={handleSave} className="space-y-5">
           {/* Avatar Upload Row */}
           <div className="flex flex-wrap items-center gap-4 rounded-lg border border-border bg-muted/20 p-3.5">
-            {profilePictureUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={profilePictureUrl}
-                alt={fullName}
-                className="h-14 w-14 rounded-full border border-border object-cover"
-              />
-            ) : (
-              <div className="flex h-14 w-14 items-center justify-center rounded-full bg-primary/15 text-lg font-bold text-primary">
-                {initials}
-              </div>
-            )}
+            <UserAvatar
+              src={profilePictureUrl}
+              name={[firstName, lastName].filter(Boolean).join(' ').trim()}
+              email={actor.email}
+              alt={fullName}
+              className="h-14 w-14"
+              textClassName="text-lg"
+            />
 
             <div className="space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">

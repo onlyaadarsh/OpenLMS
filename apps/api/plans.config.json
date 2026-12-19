@@ -17,6 +17,7 @@
       "maxVideoBytes": 104857600,
       "customDomains": false,
       "edgeHosting": false,
+      "customAuthProviders": false,
       "hostingTarget": "vps",
       "features": [
         "Up to 1 demo academy workspace",
@@ -42,6 +43,7 @@
       "maxVideoBytes": 2147483648,
       "customDomains": true,
       "edgeHosting": false,
+      "customAuthProviders": true,
       "hostingTarget": "vps",
       "features": [
         "Up to 1 academy workspace",
@@ -68,6 +70,7 @@
       "maxVideoBytes": 5368709120,
       "customDomains": true,
       "edgeHosting": true,
+      "customAuthProviders": true,
       "hostingTarget": "vercel",
       "features": [
         "Up to 2 academy workspaces",
@@ -93,6 +96,7 @@
       "maxVideoBytes": 5368709120,
       "customDomains": true,
       "edgeHosting": true,
+      "customAuthProviders": true,
       "hostingTarget": "vercel",
       "features": [
         "Up to 3 academy workspaces",

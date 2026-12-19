@@ -21,12 +21,7 @@ import { withBasePath } from '@/lib/client/tenant-client';
 
 export function ThemeModeToggle() {
   const { theme } = useTenantContext();
-  const [isDark, setIsDark] = useState(() => {
-    if (typeof document !== 'undefined') {
-      return document.documentElement.classList.contains('dark');
-    }
-    return theme.defaultMode === 'dark';
-  });
+  const [isDark, setIsDark] = useState(theme.defaultMode === 'dark');
 
   useEffect(() => {
     const root = document.documentElement;

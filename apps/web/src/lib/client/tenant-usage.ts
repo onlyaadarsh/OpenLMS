@@ -225,6 +225,10 @@ export function useTenantUsage(tenantSlug?: string) {
     customDomainsEnabled &&
     (enforced ? Boolean(entitlements?.customDomains ?? true) : true);
 
+  const customAuthProvidersAllowed = enforced
+    ? entitlements?.customAuthProviders !== false
+    : true;
+
   return {
     loading,
     usageSummary,
@@ -234,6 +238,7 @@ export function useTenantUsage(tenantSlug?: string) {
     courseLimitReached,
     videoLimitReached,
     customDomainsAllowed,
+    customAuthProvidersAllowed,
     maxVideoBytes: enforced ? entitlements?.maxVideoBytes : undefined,
     planLabel: usageSummary
       ? formatPlanBadgeLabel(usageSummary.plan, usageSummary.entitlements?.label)

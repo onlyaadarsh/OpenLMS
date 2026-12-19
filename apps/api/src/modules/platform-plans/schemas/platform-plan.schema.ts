@@ -61,6 +61,9 @@ export class PlatformPlanRecord {
   @Prop({ type: Boolean, default: false })
   edge_hosting: boolean;
 
+  @Prop({ type: Boolean, default: true })
+  custom_auth_providers: boolean;
+
   @Prop({ type: String, enum: ['vps', 'vercel'], default: 'vps' })
   hosting_target: TenantEdgeHostingTarget;
 

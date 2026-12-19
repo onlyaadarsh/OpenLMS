@@ -35,6 +35,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { StudioPageSkeleton } from '@/components/studio/StudioPageSkeleton';
+import { TenantGoogleAuthPanel } from '@/components/studio/settings/TenantGoogleAuthPanel';
 import { UserProfileEditor } from '@/components/profile/UserProfileEditor';
 import { useTenantContext } from '@/components/tenant/TenantContext';
 import {
@@ -43,6 +44,7 @@ import {
   revalidateTenantStorefront,
   withBasePath,
 } from '@/lib/client/tenant-client';
+import { useTenantUsage } from '@/lib/client/tenant-usage';
 
 interface TrashedProgram {
   _id: string;
@@ -55,6 +57,7 @@ interface TrashedProgram {
 
 export default function StudioSettingsPage() {
   const { tenant, basePath } = useTenantContext();
+  const { customAuthProvidersAllowed } = useTenantUsage(tenant.slug);
 
   const [academyName, setAcademyName] = useState(tenant.name);
   const [defaultCurrency, setDefaultCurrency] = useState(
@@ -299,6 +302,12 @@ export default function StudioSettingsPage() {
           </form>
         </CardContent>
       </Card>
+
+      {/* Student White-Label Google Login Configuration */}
+      <TenantGoogleAuthPanel
+        tenantSlug={tenant.slug}
+        customAuthProvidersAllowed={customAuthProvidersAllowed}
+      />
 
       <div className="grid gap-4 sm:grid-cols-2">
         <Card>
