@@ -12,9 +12,9 @@ Final deployment checklist for:
 | Domain | App | Host | Role |
 | :--- | :--- | :--- | :--- |
 | `classroot.in` / `www.classroot.in` | `apps/landing` | **Vercel** | Marketing site, plan catalog & Cashfree checkout |
-| `app.classroot.in` | `apps/web` | **VPS + Nginx** (`127.0.0.1:3000`) | SaaS login, workspace, onboarding & **creator Studio** (`app.classroot.in/<slug>/studio`) |
-| `*.classroot.in` | `apps/web` | **VPS + Nginx** (`127.0.0.1:3000`) | **Student storefront** (e.g. `my-academy.classroot.in`) |
-| `api.classroot.in` | `apps/api` | **VPS + Nginx** (`127.0.0.1:4000`) | NestJS API, auth, billing webhooks, plan sync |
+| `app.classroot.in` | `apps/web` | **VPS + Nginx** (`127.0.0.1:3100`) | SaaS login, workspace, onboarding & **creator Studio** (`app.classroot.in/<slug>/studio`) |
+| `*.classroot.in` | `apps/web` | **VPS + Nginx** (`127.0.0.1:3100`) | **Student storefront** (e.g. `my-academy.classroot.in`) |
+| `api.classroot.in` | `apps/api` | **VPS + Nginx** (`127.0.0.1:4100`) | NestJS API, auth, billing webhooks, plan sync |
 | *(background)* | `apps/worker` | **VPS** (internal) | FFmpeg HLS video transcoding worker |
 | `cname.classroot.in` | DNS CNAME target | **VPS + Nginx** | Tenant custom domain target |
 | `openlms.billionlogic.com` | *(existing)* | *(existing)* | Public open-source demo showcase (`SHOWCASE_DEMO_HOSTS`) |
@@ -163,7 +163,7 @@ SMTP_FROM=openlms@billionlogic.com
 
 ### 3.2 Launch Containers Explicitly (Skipping Caddy)
 ```bash
-docker compose up -d --build mongodb redis api web video-worker
+docker compose up -d --build api web video-worker
 ```
 
 Verify containers and API:
@@ -171,7 +171,7 @@ Verify containers and API:
 docker compose ps
 docker compose logs -n 50 api
 docker compose logs -n 50 web
-curl -i http://127.0.0.1:4000/api/v1/platform-plans
+curl -i http://127.0.0.1:4100/api/v1/platform-plans
 ```
 
 ---
@@ -188,8 +188,23 @@ server {
 
     client_max_body_size 100m;
 
+    # SSE video transcoding progress stream
+    location /api/v1/videos/events/stream {
+        proxy_pass http://127.0.0.1:4100;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 3600s;
+    }
+
     location / {
-        proxy_pass http://127.0.0.1:4000;
+        proxy_pass http://127.0.0.1:4100;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
@@ -208,9 +223,24 @@ server {
 
     client_max_body_size 100m;
 
+    # SSE video transcoding progress stream
+    location /api/v1/videos/events/stream {
+        proxy_pass http://127.0.0.1:4100;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 3600s;
+    }
+
     # Same-origin proxy for auth cookies & tenant Google OAuth callbacks
     location /api/v1/ {
-        proxy_pass http://127.0.0.1:4000;
+        proxy_pass http://127.0.0.1:4100;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
@@ -220,7 +250,7 @@ server {
     }
 
     location / {
-        proxy_pass http://127.0.0.1:3000;
+        proxy_pass http://127.0.0.1:3100;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
