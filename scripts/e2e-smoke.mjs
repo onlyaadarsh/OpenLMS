@@ -419,7 +419,7 @@ async function main() {
 
     console.log('8. Verifying live Next.js SSR pages...');
     const webRoutes = [
-      ['/onboarding', 'Preparing academy setup...'],
+      ['/onboarding', 'Loading onboarding...'],
       [`/${tenantSlug}`, 'Verified End-to-End Learning Academy'],
       [`/${tenantSlug}/courses`, `Distributed Systems ${suffix}`],
       [`/${tenantSlug}/courses/${courseSlug}`, `Distributed Systems ${suffix}`],
