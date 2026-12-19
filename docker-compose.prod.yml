@@ -1,0 +1,9 @@
+services:
+  api:
+    image: ${API_IMAGE:-ghcr.io/onlyaadarsh/thecoderserver-api:latest}
+
+  web:
+    image: ${WEB_IMAGE:-ghcr.io/onlyaadarsh/thecoderserver-web:latest}
+
+  video-worker:
+    image: ${WORKER_IMAGE:-ghcr.io/onlyaadarsh/thecoderserver-worker:latest}

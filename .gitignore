@@ -64,3 +64,8 @@ Thumbs.db
 # ignore the apps/api .env.development
 **/.env.development
 **/.env.development.local
+.vercel
+.env*
+!.env.example
+!**/.env.example
+**/.compose.development.yml
