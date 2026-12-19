@@ -97,7 +97,7 @@ export async function fetchResolvedTenant(
   try {
     const res = await fetch(`${baseUrl}/api/v1/tenants/resolve?${queryParam}`, {
       next: {
-        revalidate: 30,
+        revalidate: 5,
         tags: [`tenant:${decoded}`],
       },
     });

@@ -1,4 +1,15 @@
-import { Body, Controller, Get, Optional, Post, Query, Req, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Optional,
+  Post,
+  Put,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
@@ -9,6 +20,10 @@ import {
   PreviewEmailInputSchema,
   SendTestEmailInput,
   SendTestEmailInputSchema,
+  TenantSmtpConfigInput,
+  TenantSmtpConfigInputSchema,
+  VerifyTenantSmtpInput,
+  VerifyTenantSmtpInputSchema,
 } from '@openlms/types';
 import { JwtAuthGuard } from 'src/modules/auth/strategy/authGard';
 import { RequestContext } from 'src/modules/common/context/requestContext';
@@ -87,5 +102,49 @@ export class NotificationController {
       page: page ? Number(page) : undefined,
       limit: limit ? Number(limit) : undefined,
     });
+  }
+
+  @Get('smtp')
+  @UseGuards(JwtAuthGuard, TenantGuard, PermissionGuard)
+  @RequirePermissions(Permission.TENANT_MANAGE)
+  getSmtpConfig() {
+    const tenantId = this.requestContext.get('tenantId')!;
+    return this.notificationService.getSmtpConfig(tenantId);
+  }
+
+  @Put('smtp')
+  @UseGuards(JwtAuthGuard, TenantGuard, PermissionGuard)
+  @RequirePermissions(Permission.TENANT_MANAGE)
+  upsertSmtpConfig(
+    @Body(new ZodValidationPipe(TenantSmtpConfigInputSchema))
+    body: TenantSmtpConfigInput,
+  ) {
+    const tenantId = this.requestContext.get('tenantId')!;
+    return this.notificationService.upsertSmtpConfig(tenantId, body);
+  }
+
+  @Post('smtp/verify')
+  @UseGuards(JwtAuthGuard, TenantGuard, PermissionGuard)
+  @RequirePermissions(Permission.TENANT_MANAGE)
+  verifySmtpConfig(
+    @CurrentActor() actor: AuthenticatedActor,
+    @Body(new ZodValidationPipe(VerifyTenantSmtpInputSchema))
+    body: VerifyTenantSmtpInput,
+    @Req() req: Request,
+  ) {
+    const tenantId = this.requestContext.get('tenantId')!;
+    return this.notificationService.verifySmtpConfig(
+      tenantId,
+      body.toEmail || actor.email,
+      this.extractSiteOrigin(req),
+    );
+  }
+
+  @Delete('smtp')
+  @UseGuards(JwtAuthGuard, TenantGuard, PermissionGuard)
+  @RequirePermissions(Permission.TENANT_MANAGE)
+  deleteSmtpConfig() {
+    const tenantId = this.requestContext.get('tenantId')!;
+    return this.notificationService.deleteSmtpConfig(tenantId);
   }
 }

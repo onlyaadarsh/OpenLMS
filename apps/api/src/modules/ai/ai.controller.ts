@@ -5,6 +5,7 @@ import {
   Param,
   Post,
   Put,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
@@ -84,9 +85,15 @@ export class AiController {
 
   @Get('usage')
   @RequirePermissions(Permission.AI_CONFIGURE)
-  getUsageSummary() {
+  getUsageSummary(
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
     const tenantId = this.requestContext.get('tenantId')!;
-    return this.aiCopilotService.getUsageSummary(tenantId);
+    return this.aiCopilotService.getUsageSummary(tenantId, {
+      page: page ? Number(page) : undefined,
+      limit: limit ? Number(limit) : undefined,
+    });
   }
 
   @Post('copilot/course-outline')

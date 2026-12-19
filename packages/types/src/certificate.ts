@@ -34,6 +34,43 @@ export const SendTestEmailInputSchema = PreviewEmailInputSchema.extend({
   toEmail: z.string().email().optional(),
 });
 
+export const TenantSmtpConfigInputSchema = z.object({
+  enabled: z.boolean().default(true),
+  smtpHost: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .min(3, 'SMTP host is required')
+    .max(255)
+    .regex(
+      /^[a-z0-9.-]+$/,
+      'Enter a valid SMTP hostname without protocol or port',
+    ),
+  smtpPort: z.coerce.number().int().min(1).max(65535).default(587),
+  smtpSecure: z.boolean().default(false),
+  smtpUsername: z
+    .string()
+    .trim()
+    .min(1, 'SMTP username is required')
+    .max(255),
+  smtpPassword: z.string().max(500).optional(),
+  fromName: z.string().trim().min(1, 'Sender name is required').max(120),
+  fromEmail: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .email('Enter a valid sender email address'),
+  replyToEmail: z
+    .union([z.literal(''), z.string().trim().toLowerCase().email()])
+    .optional(),
+});
+
+export const VerifyTenantSmtpInputSchema = z.object({
+  toEmail: z
+    .union([z.literal(''), z.string().trim().toLowerCase().email()])
+    .optional(),
+});
+
 export const CertificateDetailSchema = z.object({
   id: z.string(),
   tenantId: z.string(),
@@ -72,3 +109,23 @@ export type CertificateDetail = z.infer<typeof CertificateDetailSchema>;
 export type PublicCertificateVerification = z.infer<
   typeof PublicCertificateVerificationSchema
 >;
+export type TenantSmtpConfigInput = z.infer<typeof TenantSmtpConfigInputSchema>;
+export type VerifyTenantSmtpInput = z.infer<typeof VerifyTenantSmtpInputSchema>;
+
+export interface TenantSmtpConfigSummary {
+  configured: boolean;
+  enabled: boolean;
+  smtpHost: string;
+  smtpPort: number;
+  smtpSecure: boolean;
+  smtpUsername: string;
+  hasPassword: boolean;
+  passwordPreview?: string;
+  fromName: string;
+  fromEmail: string;
+  replyToEmail?: string;
+  lastVerifiedAt?: string;
+  lastTestStatus?: 'verified' | 'failed';
+  lastTestError?: string;
+  platformFallbackActive: boolean;
+}

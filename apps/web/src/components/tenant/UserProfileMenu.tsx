@@ -25,6 +25,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useTenantContext } from '@/components/tenant/TenantContext';
+import { UserAvatar } from '@/components/ui/user-avatar';
 import { logoutSession } from '@/lib/client/auth-session';
 import { withBasePath } from '@/lib/client/tenant-client';
 
@@ -68,7 +69,6 @@ export function UserProfileMenu() {
     ? [actor.firstName, actor.lastName].filter(Boolean).join(' ').trim() ||
       actor.email
     : '';
-  const initial = fullName ? fullName.charAt(0).toUpperCase() : '';
 
   return (
     <DropdownMenu>
@@ -81,17 +81,13 @@ export function UserProfileMenu() {
           title={actor ? fullName : 'Account'}
           className="rounded-full"
         >
-          {actor?.profilePictureUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
+          {actor ? (
+            <UserAvatar
               src={actor.profilePictureUrl}
+              name={[actor.firstName, actor.lastName].filter(Boolean).join(' ').trim()}
+              email={actor.email}
               alt={fullName}
-              className="h-7 w-7 rounded-full border border-border object-cover"
             />
-          ) : actor && initial ? (
-            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-primary/15 text-xs font-bold text-primary">
-              {initial}
-            </span>
           ) : (
             <User className="h-4 w-4" />
           )}

@@ -97,7 +97,7 @@ export class CertificateService {
       ) || 'http://localhost:3000';
     const tenant = await this.tenantRepository.findByIdLean(tenantId);
     return tenant?.slug
-      ? `${clientOrigin}/site/${encodeURIComponent(String(tenant.slug))}`
+      ? `${clientOrigin}/${encodeURIComponent(String(tenant.slug))}`
       : clientOrigin;
   }
 

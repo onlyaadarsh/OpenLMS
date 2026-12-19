@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Copy,
   Globe,
+  Info,
   Plus,
   RefreshCw,
   ShieldCheck,
@@ -47,13 +48,23 @@ export function CustomDomainsPanel({
   tenantSlug,
   domains,
   cnameTarget,
-  providerMode = 'caddy',
+  baseDomain,
+  providerMode = 'standard',
+  planLabel,
+  saasPlansEnabled = false,
+  vercelEdgeRoutingEnabled = false,
+  customDomainsAllowed = true,
   onReload,
 }: {
   tenantSlug: string;
   domains: StudioDomainRecord[];
   cnameTarget: string;
-  providerMode?: 'caddy' | 'vercel';
+  baseDomain?: string;
+  providerMode?: 'standard' | 'cloudflare' | 'vercel';
+  planLabel?: string | null;
+  saasPlansEnabled?: boolean;
+  vercelEdgeRoutingEnabled?: boolean;
+  customDomainsAllowed?: boolean;
   onReload: () => Promise<void>;
 }) {
   const [newHost, setNewHost] = useState('');
@@ -177,19 +188,6 @@ export function CustomDomainsPanel({
     }
   };
 
-  const caddySnippet = `{
-  on_demand_tls {
-    ask http://api:4000/api/v1/tenants/domains/tls-check
-  }
-}
-
-:443 {
-  tls {
-    on_demand
-  }
-  reverse_proxy web:3000
-}`;
-
   return (
     <div className="space-y-6">
       <Card>
@@ -215,14 +213,27 @@ export function CustomDomainsPanel({
               <Input
                 id="customDomainInput"
                 required
+                disabled={!customDomainsAllowed || adding}
                 value={newHost}
                 onChange={(e) => setNewHost(e.target.value)}
                 placeholder="learn.yourcompany.com"
               />
             </div>
-            <Button type="submit" disabled={adding}>
+            <Button
+              type="submit"
+              disabled={!customDomainsAllowed || adding}
+              title={
+                !customDomainsAllowed
+                  ? 'Upgrade to Starter, Pro, or Platinum to connect custom domains.'
+                  : undefined
+              }
+            >
               <Plus className="mr-1.5 h-4 w-4" />
-              {adding ? 'Adding...' : 'Add Custom Domain'}
+              {adding
+                ? 'Adding...'
+                : !customDomainsAllowed
+                  ? 'Upgrade Required'
+                  : 'Add Custom Domain'}
             </Button>
           </form>
 
@@ -410,44 +421,72 @@ export function CustomDomainsPanel({
         </CardContent>
       </Card>
 
-      {providerMode === 'vercel' ? (
-        <Card>
-          <CardHeader>
+      <Card>
+        <CardHeader className="pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <ShieldCheck className="h-5 w-5 text-primary" />
               <CardTitle className="text-base">
-                Vercel Edge Domains &amp; Automated SSL
+                {providerMode === 'vercel'
+                  ? 'Vercel Edge Domains & Automated SSL'
+                  : providerMode === 'cloudflare'
+                    ? 'Automated Custom Domain SSL & DNS Notes'
+                    : 'How Custom Domains & Edge Routing Work'}
               </CardTitle>
             </div>
-            <CardDescription>
-              Custom domains added here are automatically registered on your
-              Vercel project via the Vercel Domains REST API. Once DNS
-              verification passes, Vercel automatically issues and renews Edge
-              TLS certificates.
-            </CardDescription>
-          </CardHeader>
-        </Card>
-      ) : (
-        <Card>
-          <CardHeader>
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="h-5 w-5 text-primary" />
-              <CardTitle className="text-base">
-                Self-Hosted On-Demand TLS (Caddy)
-              </CardTitle>
-            </div>
-            <CardDescription>
-              Automated HTTPS certificate issuance gated by OpenLMS&#39;s cached{' '}
-              <code>/api/v1/tenants/domains/tls-check</code> endpoint.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <pre className="overflow-x-auto rounded-lg border border-border bg-muted/40 p-4 font-mono text-xs text-foreground">
-              {caddySnippet}
-            </pre>
-          </CardContent>
-        </Card>
-      )}
+            <Badge variant={providerMode === 'vercel' ? 'default' : 'secondary'}>
+              {providerMode === 'vercel'
+                ? 'Vercel Edge Active'
+                : providerMode === 'cloudflare'
+                  ? 'Cloudflare SSL Active'
+                  : 'Standard DNS Routing'}
+            </Badge>
+          </div>
+          <CardDescription>
+            {providerMode === 'vercel'
+              ? `Your ${planLabel || 'current'} plan has Vercel Edge routing enabled—your academy subdomain and custom domains automatically sync to Vercel Edge with managed HTTPS.`
+              : `Point custom domains to ${cnameTarget || 'the configured CNAME target'} and verify ownership via TXT before promoting a domain to primary.`}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-2.5 text-xs leading-relaxed text-muted-foreground">
+          <div className="flex items-start gap-2 rounded-lg border border-border/70 bg-muted/25 p-3">
+            <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+            <ul className="list-disc space-y-1.5 pl-4">
+              <li>
+                <strong>Fallback Subdomain:</strong> Your academy always remains
+                accessible at{' '}
+                <code className="font-mono text-foreground">
+                  {baseDomain ? `${tenantSlug}.${baseDomain}` : tenantSlug}
+                </code>{' '}
+                even after adding a custom domain.
+              </li>
+              <li>
+                <strong>DNS Configuration:</strong> In your domain registrar (Cloudflare,
+                GoDaddy, Namecheap, Route53), create a <strong>CNAME</strong>{' '}
+                pointing to{' '}
+                <code className="font-mono text-foreground">{cnameTarget}</code>{' '}
+                and add the <code className="font-mono">_openlms</code>{' '}
+                <strong>TXT</strong> record shown above, then click{' '}
+                <strong>Verify DNS</strong>.
+              </li>
+              <li>
+                <strong>Edge Routing Policy:</strong>{' '}
+                {providerMode === 'vercel'
+                  ? 'Global Vercel Edge CDN delivery and automated Edge TLS certificates are active for your workspace.'
+                  : saasPlansEnabled && vercelEdgeRoutingEnabled
+                    ? 'Your current plan uses standard CNAME routing. Upgrading to a plan with Edge Hosting (Pro or Platinum) automatically enables global Vercel Edge routing.'
+                    : 'Your deployment uses direct server CNAME routing with automated HTTPS certificates once DNS verification passes.'}
+              </li>
+              <li>
+                <strong>Set Primary:</strong> After DNS verification passes (
+                <code className="font-mono">DNS Verified</code>), click{' '}
+                <strong>Set Primary</strong> so storefront links, certificates, and
+                white-label emails use your custom domain.
+              </li>
+            </ul>
+          </div>
+        </CardContent>
+      </Card>
     </div>
   );
 }

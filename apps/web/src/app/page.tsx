@@ -1,14 +1,63 @@
 import Link from 'next/link';
+import { headers } from 'next/headers';
 import { THEME_PRESETS, ThemePresetId } from '@openlms/theme';
 import { ApiStatusBadge } from '@/components/ApiStatusBadge';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { isAppControlHost, normalizeHostname } from '@/lib/tenant-routing';
 
-export default function HomePage() {
+export default async function HomePage() {
+  const headerList = await headers();
+  const rawHost =
+    headerList.get('x-forwarded-host') || headerList.get('host') || '';
+  const hostname = normalizeHostname(rawHost);
+  const rootDomain =
+    process.env.NEXT_PUBLIC_ROOT_DOMAIN ||
+    process.env.PLATFORM_BASE_DOMAIN ||
+    'openlms.local';
+  const isAppHost = isAppControlHost(hostname, rootDomain);
+
+  const saasLandingUrl =
+    process.env.NEXT_PUBLIC_SAAS_LANDING_URL ||
+    `https://${rootDomain === 'openlms.local' ? 'classroot.in' : rootDomain}`;
+
   const apiDocsUrl =
     (process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, '') ||
       'http://localhost:4000') + '/api';
+
+  if (isAppHost) {
+    return (
+      <main className="mx-auto flex min-h-screen max-w-4xl flex-col justify-center px-6 py-16">
+        <Card>
+          <CardHeader className="space-y-2">
+            <Badge variant="secondary" className="w-fit">
+              ClassRoot App Console
+            </Badge>
+            <CardTitle className="font-heading text-3xl">
+              Manage Your White-Label Academies
+            </CardTitle>
+            <p className="text-sm text-muted-foreground">
+              Open your Workspace Console to switch between academies, check
+              course &amp; HLS video limits, or upgrade to Pro / Platinum Vercel
+              Edge hosting.
+            </p>
+          </CardHeader>
+          <CardContent className="flex flex-wrap gap-3">
+            <Button asChild size="lg">
+              <Link href="/workspace">Open Workspace Console</Link>
+            </Button>
+            <Button asChild variant="outline" size="lg">
+              <Link href="/onboarding">Create New Academy</Link>
+            </Button>
+            <Button asChild variant="ghost" size="lg">
+              <Link href="/login">Sign In</Link>
+            </Button>
+          </CardContent>
+        </Card>
+      </main>
+    );
+  }
 
   return (
     <main className="mx-auto flex min-h-screen max-w-6xl flex-col justify-between px-6 py-14">
@@ -21,36 +70,48 @@ export default function HomePage() {
             <div>
               <h1 className="text-lg font-semibold text-foreground">OpenLMS</h1>
               <p className="text-xs text-muted-foreground">
-                Open-Source Multi-Tenant White-Label LMS
+                Open-Source Multi-Tenant White-Label LMS Showcase
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <ApiStatusBadge />
+            <Button asChild variant="outline" size="sm">
+              <Link href="/login?mode=register">Try 1-Course Demo</Link>
+            </Button>
             <Button asChild size="sm">
-              <Link href="/onboarding">Launch an Academy</Link>
+              <a href={saasLandingUrl} target="_blank" rel="noreferrer">
+                Launch Live SaaS →
+              </a>
             </Button>
           </div>
         </header>
 
         <section className="space-y-5">
-          <Badge variant="secondary">Customization-First LMS Platform</Badge>
+          <Badge variant="secondary">
+            Open-Source Showcase · Demo Mode (1 Course · 5 Videos · &lt; 100 MB)
+          </Badge>
           <h2 className="max-w-3xl font-heading text-4xl font-bold tracking-tight text-foreground sm:text-5xl">
             Build and white-label learning academies for every discipline.
           </h2>
           <p className="max-w-2xl text-base leading-relaxed text-muted-foreground">
             OpenLMS enables creators, coaching institutes, and organizations to
-            run courses across management, finance, compliance, design, or
-            engineering with runtime CSS theming, WCAG contrast guardrails, and
-            isolated tenant routing.
+            run courses with adaptive HLS streaming, AI study tutor, custom
+            domains, and multi-gateway checkout. Explore the interactive sandbox
+            here, or deploy your production academy on ClassRoot.
           </p>
           <div className="flex flex-wrap gap-3 pt-2">
             <Button asChild size="lg">
-              <Link href="/onboarding">Create Your Workspace</Link>
+              <Link href="/login?mode=register">Try Live Sandbox Academy</Link>
+            </Button>
+            <Button asChild variant="secondary" size="lg">
+              <a href={saasLandingUrl} target="_blank" rel="noreferrer">
+                Launch Production Academy on ClassRoot
+              </a>
             </Button>
             <Button asChild variant="outline" size="lg">
               <a href={apiDocsUrl} target="_blank" rel="noreferrer">
-                Open API Swagger Docs
+                API Swagger Docs
               </a>
             </Button>
           </div>
@@ -92,7 +153,7 @@ export default function HomePage() {
       </div>
 
       <footer className="mt-16 border-t border-border pt-6 text-xs text-muted-foreground">
-        OpenLMS Monorepo · Next.js 15 + Tailwind CSS + Radix UI + NestJS + MongoDB + Redis
+        OpenLMS Open-Source Showcase · Managed Cloud Hosting powered by ClassRoot
       </footer>
     </main>
   );

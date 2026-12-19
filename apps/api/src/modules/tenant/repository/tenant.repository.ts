@@ -1,6 +1,12 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import { TenantStatus, VideoProcessingStatus } from '@openlms/types';
+import { Course, CourseDocument } from '../../course/schema/course.schema';
+import {
+  VideoAsset,
+  VideoAssetDocument,
+} from '../../video/schema/video-asset.schema';
 import { Tenant, TenantDocument } from '../schemas/tenant.schema';
 import {
   TenantDomain,
@@ -14,10 +20,65 @@ export class TenantRepository {
     private readonly tenantModel: Model<TenantDocument>,
     @InjectModel(TenantDomain.name)
     private readonly domainModel: Model<TenantDomainDocument>,
+    @Optional()
+    @InjectModel(Course.name)
+    private readonly courseModel?: Model<CourseDocument>,
+    @Optional()
+    @InjectModel(VideoAsset.name)
+    private readonly videoModel?: Model<VideoAssetDocument>,
   ) {}
+
+  async countCoursesByTenant(tenantId: string): Promise<number> {
+    if (!this.courseModel || !Types.ObjectId.isValid(tenantId)) return 0;
+    return this.courseModel.countDocuments({
+      tenant_id: new Types.ObjectId(tenantId),
+      deleted_at: null,
+    });
+  }
+
+  async countVideosByTenant(tenantId: string): Promise<number> {
+    if (!this.videoModel || !Types.ObjectId.isValid(tenantId)) return 0;
+    return this.videoModel.countDocuments({
+      tenant_id: new Types.ObjectId(tenantId),
+      status: { $ne: VideoProcessingStatus.DELETED },
+    });
+  }
 
   async findBySlugLean(slug: string): Promise<Record<string, any> | null> {
     return this.tenantModel.findOne({ slug: slug.toLowerCase() }).lean();
+  }
+
+  async countTenantsByOwner(ownerUserId: string): Promise<number> {
+    if (!Types.ObjectId.isValid(ownerUserId)) return 0;
+    return this.tenantModel.countDocuments({
+      owner_user_id: new Types.ObjectId(ownerUserId),
+      status: { $ne: TenantStatus.SUSPENDED },
+    });
+  }
+
+  async findByOwnerLean(
+    ownerUserId: string,
+  ): Promise<Array<Record<string, any>>> {
+    if (!Types.ObjectId.isValid(ownerUserId)) return [];
+    return this.tenantModel
+      .find({
+        owner_user_id: new Types.ObjectId(ownerUserId),
+        status: { $ne: TenantStatus.SUSPENDED },
+      })
+      .sort({ createdAt: 1, _id: 1 })
+      .lean();
+  }
+
+  async findByOwnerAllLean(
+    ownerUserId: string,
+  ): Promise<Array<Record<string, any>>> {
+    if (!Types.ObjectId.isValid(ownerUserId)) return [];
+    return this.tenantModel
+      .find({
+        owner_user_id: new Types.ObjectId(ownerUserId),
+      })
+      .sort({ createdAt: 1, _id: 1 })
+      .lean();
   }
 
   async findByIdDoc(tenantId: string): Promise<TenantDocument | null> {
@@ -28,6 +89,26 @@ export class TenantRepository {
   async findByIdLean(tenantId: string): Promise<Record<string, any> | null> {
     if (!Types.ObjectId.isValid(tenantId)) return null;
     return this.tenantModel.findById(tenantId).lean();
+  }
+
+  async findManyByIdsLean(
+    tenantIds: string[],
+  ): Promise<Array<Record<string, any>>> {
+    const validIds = tenantIds
+      .filter((id) => Types.ObjectId.isValid(id))
+      .map((id) => new Types.ObjectId(id));
+    if (validIds.length === 0) return [];
+    return this.tenantModel.find({ _id: { $in: validIds } }).lean();
+  }
+
+  async findDomainsByTenantsLean(
+    tenantIds: string[],
+  ): Promise<Array<Record<string, any>>> {
+    const validIds = tenantIds
+      .filter((id) => Types.ObjectId.isValid(id))
+      .map((id) => new Types.ObjectId(id));
+    if (validIds.length === 0) return [];
+    return this.domainModel.find({ tenant_id: { $in: validIds } }).lean();
   }
 
   async createTenant(data: Record<string, any>): Promise<TenantDocument> {

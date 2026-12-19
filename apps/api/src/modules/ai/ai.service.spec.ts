@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Types } from 'mongoose';
+import { AiRepository } from './repository/ai.repository';
 import {
   AiProviderId,
   GeneratedCourseOutlineSchema,
@@ -457,5 +458,42 @@ describe('AI Gateway, Adapters, Quotas & Copilot Service', () => {
     } finally {
       global.fetch = originalFetch;
     }
+  });
+
+  it('paginates AI invocation logs directly in MongoDB via skip, limit, and countDocuments', async () => {
+    const lean = jest.fn().mockResolvedValue([{ _id: 'ai-log-11' }]);
+    const limit = jest.fn().mockReturnValue({ lean });
+    const skip = jest.fn().mockReturnValue({ limit });
+    const sort = jest.fn().mockReturnValue({ skip });
+    const find = jest.fn().mockReturnValue({ sort });
+    const countDocuments = jest.fn().mockResolvedValue(24);
+
+    const repo = new AiRepository(
+      {} as any,
+      { find, countDocuments } as any,
+      {} as any,
+    );
+
+    const result = await repo.listUsageLogsPaginated(tenantId, {
+      page: 2,
+      limit: 10,
+    });
+
+    expect(find).toHaveBeenCalledWith({
+      tenant_id: new Types.ObjectId(tenantId),
+    });
+    expect(sort).toHaveBeenCalledWith({ createdAt: -1 });
+    expect(skip).toHaveBeenCalledWith(10);
+    expect(limit).toHaveBeenCalledWith(10);
+    expect(countDocuments).toHaveBeenCalledWith({
+      tenant_id: new Types.ObjectId(tenantId),
+    });
+    expect(result).toEqual({
+      items: [{ _id: 'ai-log-11' }],
+      total: 24,
+      page: 2,
+      limit: 10,
+      totalPages: 3,
+    });
   });
 });

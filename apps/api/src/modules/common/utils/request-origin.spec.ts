@@ -95,7 +95,7 @@ describe('request-origin helpers', () => {
     expect(await check('https://evil.example.com')).toBe(false);
   });
 
-  it('resolves tenant siteOrigin to /site/<slug> on localhost dev and custom host in prod', () => {
+  it('resolves tenant siteOrigin to /<slug> on localhost dev and custom host in prod', () => {
     const devReq = mockReq({
       protocol: 'http',
       host: 'localhost:4000',
@@ -110,7 +110,7 @@ describe('request-origin helpers', () => {
         tenantSlug: 'thecoder',
         clientHomepage: 'http://localhost:3000',
       }),
-    ).toBe('http://localhost:3000/site/thecoder');
+    ).toBe('http://localhost:3000/thecoder');
 
     const customDomainReq = mockReq({
       protocol: 'http',

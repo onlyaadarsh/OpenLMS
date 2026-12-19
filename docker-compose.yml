@@ -21,10 +21,32 @@ services:
       API_PUBLIC_URL: ${API_PUBLIC_URL:-}
       CORS_ORIGINS: ${CORS_ORIGINS:-}
       PLATFORM_BASE_DOMAIN: ${PLATFORM_BASE_DOMAIN:-openlms.billionlogic.com}
+      AUTH_COOKIE_DOMAIN: ${AUTH_COOKIE_DOMAIN:-}
+      SAAS_PLANS_ENABLED: ${SAAS_PLANS_ENABLED:-false}
+      SHOWCASE_DEMO_HOSTS: ${SHOWCASE_DEMO_HOSTS:-openlms.billionlogic.com}
+      PLATFORM_APP_URL: ${PLATFORM_APP_URL:-https://app.classroot.in}
+      PLATFORM_PLANS_CONFIG_PATH: ${PLATFORM_PLANS_CONFIG_PATH:-plans.config.json}
+      CUSTOM_DOMAINS_ENABLED: ${CUSTOM_DOMAINS_ENABLED:-true}
+      CUSTOM_DOMAIN_CNAME_TARGET: ${CUSTOM_DOMAIN_CNAME_TARGET:-}
+      VERCEL_EDGE_ROUTING_ENABLED: ${VERCEL_EDGE_ROUTING_ENABLED:-false}
+      VERCEL_CNAME_TARGET: ${VERCEL_CNAME_TARGET:-cname.vercel-dns.com}
       VERCEL_AUTH_TOKEN: ${VERCEL_AUTH_TOKEN:-}
       VERCEL_PROJECT_ID: ${VERCEL_PROJECT_ID:-}
       VERCEL_TEAM_ID: ${VERCEL_TEAM_ID:-}
-      MONGODB_URI: ${MONGODB_URI:-mongodb://shared-mongodb:27017/coder?directConnection=true}
+      CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
+      CLOUDFLARE_ZONE_ID: ${CLOUDFLARE_ZONE_ID:-}
+      CLOUDFLARE_VERCEL_CNAME_TARGET: ${CLOUDFLARE_VERCEL_CNAME_TARGET:-cname.vercel-dns.com}
+      PLATFORM_BILLING_PROVIDER: ${PLATFORM_BILLING_PROVIDER:-cashfree}
+      PLATFORM_BILLING_MODE: ${PLATFORM_BILLING_MODE:-test}
+      PLATFORM_CASHFREE_CLIENT_ID: ${PLATFORM_CASHFREE_CLIENT_ID:-}
+      PLATFORM_CASHFREE_CLIENT_SECRET: ${PLATFORM_CASHFREE_CLIENT_SECRET:-}
+      PLATFORM_CASHFREE_WEBHOOK_SECRET: ${PLATFORM_CASHFREE_WEBHOOK_SECRET:-}
+      PLATFORM_RAZORPAY_KEY_ID: ${PLATFORM_RAZORPAY_KEY_ID:-}
+      PLATFORM_RAZORPAY_KEY_SECRET: ${PLATFORM_RAZORPAY_KEY_SECRET:-}
+      PLATFORM_RAZORPAY_WEBHOOK_SECRET: ${PLATFORM_RAZORPAY_WEBHOOK_SECRET:-}
+      PLATFORM_STRIPE_SECRET_KEY: ${PLATFORM_STRIPE_SECRET_KEY:-}
+      PLATFORM_STRIPE_WEBHOOK_SECRET: ${PLATFORM_STRIPE_WEBHOOK_SECRET:-}
+      MONGODB_URI: ${MONGODB_URI:-mongodb://mongodb:27017/coder?directConnection=true}
       DB_NAME: ${DB_NAME:-coder}
       REDIS_URL: ${REDIS_URL:-redis://shared-redis:6379}
       VIDEO_QUEUE_NAME: ${VIDEO_QUEUE_NAME:-video-transcoding}
@@ -71,6 +93,8 @@ services:
         PLATFORM_BASE_DOMAIN: ${PLATFORM_BASE_DOMAIN:-openlms.billionlogic.com}
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-https://openlms.billionlogic.com}
         API_INTERNAL_URL: ${API_INTERNAL_URL:-http://api:4000}
+        NEXT_PUBLIC_SAAS_LANDING_URL: ${NEXT_PUBLIC_SAAS_LANDING_URL:-https://classroot.in}
+        NEXT_PUBLIC_SAAS_PRICING_URL: ${NEXT_PUBLIC_SAAS_PRICING_URL:-https://classroot.in/pricing}
     container_name: openlms-web
     restart: unless-stopped
     depends_on:
@@ -85,8 +109,47 @@ services:
       PLATFORM_BASE_DOMAIN: ${PLATFORM_BASE_DOMAIN:-openlms.billionlogic.com}
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-https://openlms.billionlogic.com}
       API_INTERNAL_URL: ${API_INTERNAL_URL:-http://api:4000}
-    networks:
-      - openlms-internal
+      NEXT_PUBLIC_SAAS_LANDING_URL: ${NEXT_PUBLIC_SAAS_LANDING_URL:-https://classroot.in}
+      NEXT_PUBLIC_SAAS_PRICING_URL: ${NEXT_PUBLIC_SAAS_PRICING_URL:-https://classroot.in/pricing}
+
+  caddy:
+    profiles:
+      - app
+    image: caddy:2-alpine
+    container_name: openlms-caddy
+    restart: unless-stopped
+    depends_on:
+      - web
+      - api
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      PLATFORM_BASE_DOMAIN: ${PLATFORM_BASE_DOMAIN:-openlms.billionlogic.com}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+  caddy-api:
+    profiles:
+      - api
+    image: caddy:2-alpine
+    container_name: openlms-caddy-api
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      API_DOMAIN: ${API_DOMAIN:-api.openlms.billionlogic.com}
+    volumes:
+      - ./Caddyfile.api:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
 
   video-worker:
     profiles:

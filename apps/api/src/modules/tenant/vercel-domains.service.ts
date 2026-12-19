@@ -82,6 +82,16 @@ export class VercelDomainsService {
   }
 
   isEnabled(): boolean {
+    const rawFlag =
+      this.configService?.get<string>('VERCEL_EDGE_ROUTING_ENABLED') ??
+      process.env.VERCEL_EDGE_ROUTING_ENABLED;
+    if (
+      rawFlag !== undefined &&
+      rawFlag !== '' &&
+      String(rawFlag).toLowerCase() !== 'true'
+    ) {
+      return false;
+    }
     const { authToken, projectId } = this.getCredentials();
     return Boolean(authToken && projectId);
   }

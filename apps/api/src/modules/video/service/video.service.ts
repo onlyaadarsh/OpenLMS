@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Inject,
   Injectable,
   NotFoundException,
@@ -15,6 +16,7 @@ import {
   buildVideoProgressCacheKey,
   buildVideoProgressChannel,
   CompleteVideoUploadInput,
+  getPlanEntitlements,
   InitiateVideoUploadInput,
   RequestVideoPartUrlsInput,
   UpdateVideoAssetInput,
@@ -27,6 +29,8 @@ import {
 import { CacheService } from 'src/modules/cache/cache.service';
 import { StorageAdapter } from 'src/modules/common/service/Storage/interface/StorageAdapter';
 import { CourseRepository } from 'src/modules/course/repository/course.repository';
+import { PlanCatalogService } from 'src/modules/platform-plans/plan-catalog.service';
+import { TenantRepository } from 'src/modules/tenant/repository/tenant.repository';
 import { VideoRepository } from '../repository/video.repository';
 import { HlsDeliveryService } from './hls-delivery.service';
 import { VideoQueueService } from './video-queue.service';
@@ -52,6 +56,8 @@ export class VideoService {
     private readonly courseRepository: CourseRepository,
     @Inject(StorageAdapter) private readonly storage: StorageAdapter,
     @Optional() private readonly cacheService?: CacheService,
+    @Optional() private readonly tenantRepository?: TenantRepository,
+    @Optional() private readonly planCatalogService?: PlanCatalogService,
   ) {
     this.maxUploadBytes = Number(
       this.configService.get<number>('VIDEO_MAX_UPLOAD_BYTES') ||
@@ -184,6 +190,47 @@ export class VideoService {
       input.contentType,
       input.sizeBytes,
     );
+
+    const rawFlag =
+      this.configService.get<string>('SAAS_PLANS_ENABLED') ??
+      process.env.SAAS_PLANS_ENABLED;
+    const saasPlansEnabled =
+      rawFlag !== undefined && rawFlag !== ''
+        ? String(rawFlag).toLowerCase() === 'true'
+        : process.env.NODE_ENV === 'test';
+
+    if (saasPlansEnabled && this.tenantRepository) {
+      const tenant = await this.tenantRepository.findByIdLean(tenantId);
+      const entitlements = this.planCatalogService
+        ? await this.planCatalogService.getPlanEntitlements(tenant?.plan)
+        : getPlanEntitlements(tenant?.plan);
+      if (input.sizeBytes > entitlements.maxVideoBytes) {
+        const maxMb = Math.round(entitlements.maxVideoBytes / (1024 * 1024));
+        throw new ForbiddenException({
+          message: `Video size exceeds the ${maxMb} MB per-video limit on your ${entitlements.label} plan. Upgrade your plan to upload larger videos.`,
+          code: 'PLAN_LIMIT_REACHED',
+          limitType: 'video_size',
+          plan: entitlements.plan,
+          maxAllowedBytes: entitlements.maxVideoBytes,
+        });
+      }
+      if (
+        entitlements.maxVideos !== null &&
+        typeof this.videoRepository.countByTenant === 'function'
+      ) {
+        const currentVideos = await this.videoRepository.countByTenant(tenantId);
+        if (currentVideos >= entitlements.maxVideos) {
+          throw new ForbiddenException({
+            message: `Video limit reached (${currentVideos}/${entitlements.maxVideos}) on your ${entitlements.label} plan. Upgrade your plan to upload more videos.`,
+            code: 'PLAN_LIMIT_REACHED',
+            limitType: 'videos',
+            plan: entitlements.plan,
+            currentCount: currentVideos,
+            maxAllowed: entitlements.maxVideos,
+          });
+        }
+      }
+    }
 
     if (!this.storage.initiateMultipartUpload) {
       throw new BadRequestException(

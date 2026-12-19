@@ -72,6 +72,14 @@ export class CourseController {
     return this.courseService.listManagedCourses(tenantId);
   }
 
+  @Get('manage/trash')
+  @UseGuards(JwtAuthGuard, PermissionGuard)
+  @RequirePermissions(Permission.COURSE_DELETE)
+  listTrashedCourses() {
+    const tenantId = this.requestContext.get('tenantId')!;
+    return this.courseService.listTrashedCourses(tenantId);
+  }
+
   @Get('manage/:courseId')
   @UseGuards(JwtAuthGuard, PermissionGuard)
   @RequirePermissions(Permission.COURSE_CREATE)
@@ -126,6 +134,30 @@ export class CourseController {
   unpublishCourse(@Param('courseId') courseId: string) {
     const tenantId = this.requestContext.get('tenantId')!;
     return this.courseService.unpublishCourse(tenantId, courseId);
+  }
+
+  @Post(':courseId/restore')
+  @UseGuards(JwtAuthGuard, PermissionGuard)
+  @RequirePermissions(Permission.COURSE_DELETE)
+  restoreCourse(@Param('courseId') courseId: string) {
+    const tenantId = this.requestContext.get('tenantId')!;
+    return this.courseService.restoreCourse(tenantId, courseId);
+  }
+
+  @Delete(':courseId/permanent')
+  @UseGuards(JwtAuthGuard, PermissionGuard)
+  @RequirePermissions(Permission.COURSE_DELETE)
+  permanentlyDeleteCourse(@Param('courseId') courseId: string) {
+    const tenantId = this.requestContext.get('tenantId')!;
+    return this.courseService.permanentlyDeleteCourse(tenantId, courseId);
+  }
+
+  @Delete(':courseId')
+  @UseGuards(JwtAuthGuard, PermissionGuard)
+  @RequirePermissions(Permission.COURSE_DELETE)
+  softDeleteCourse(@Param('courseId') courseId: string) {
+    const tenantId = this.requestContext.get('tenantId')!;
+    return this.courseService.softDeleteCourse(tenantId, courseId);
   }
 
   @Post(':courseId/modules')

@@ -35,10 +35,21 @@ export class Tenant {
 
   @Prop({
     type: String,
-    enum: Object.values(TenantPlan),
-    default: TenantPlan.FREE,
+    default: TenantPlan.DEMO,
+    lowercase: true,
+    trim: true,
+    index: true,
   })
-  plan: TenantPlan;
+  plan: string;
+
+  @Prop({ type: String, enum: ['vps', 'vercel'], default: 'vps' })
+  edge_routing_provider?: 'vps' | 'vercel';
+
+  @Prop({ type: String })
+  cloudflare_dns_record_id?: string;
+
+  @Prop({ type: Date })
+  plan_expires_at?: Date;
 
   @Prop({
     type: String,
@@ -46,6 +57,9 @@ export class Tenant {
     default: TenantStatus.ACTIVE,
   })
   status: TenantStatus;
+
+  @Prop({ type: String, enum: ['plan_limit', 'admin'], default: undefined })
+  suspended_reason?: 'plan_limit' | 'admin';
 
   @Prop({ type: Types.ObjectId, ref: 'ThemeConfigRecord' })
   active_theme_id?: Types.ObjectId;

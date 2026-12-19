@@ -1,6 +1,11 @@
+import { BadRequestException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import * as nodemailer from 'nodemailer';
 import { Types } from 'mongoose';
 import { EmailTemplateType } from '@openlms/types';
 import { createDefaultThemeConfig } from '@openlms/theme';
+import { CredentialEncryptionService } from 'src/modules/payment/security/credential-encryption.service';
+import { assertSafeSmtpHost } from 'src/modules/payment/security/ssrf-guard';
 import { EmailDeliveryStatus } from './schemas/email-log.schema';
 import { NotificationRepository } from './repository/notification.repository';
 import { NotificationService } from './notification.service';
@@ -209,5 +214,131 @@ describe('NotificationService & Branded Email Builder', () => {
       limit: 10,
       totalPages: 3,
     });
+  });
+
+  it('encrypts tenant SMTP passwords, masks secrets, blocks SSRF hosts, and sends white-label receipts', async () => {
+    let storedConfig: Record<string, any> | null = null;
+    const repoMock: any = {
+      findSmtpConfigByTenant: jest.fn(async () => storedConfig),
+      upsertSmtpConfig: jest.fn(async (_tid: string, data: any) => {
+        storedConfig = { ...(storedConfig || {}), ...data };
+        return storedConfig;
+      }),
+      createLog: jest.fn(async (payload: any) => ({
+        _id: new Types.ObjectId(),
+        ...payload,
+      })),
+    };
+    const themeServiceMock: any = {
+      getPublishedTheme: jest.fn(async () => ({
+        theme: createDefaultThemeConfig('TheCoder Academy'),
+        copy: {},
+      })),
+    };
+    const tenantRepoMock: any = {
+      findByIdLean: jest.fn(async () => ({
+        _id: new Types.ObjectId(tenantId),
+        slug: 'thecoder',
+      })),
+      findDomainsByTenantLean: jest.fn(async () => [
+        { host: 'learn.thecoder.in', is_primary: true, dns_verified: true },
+      ]),
+    };
+
+    const configService = new ConfigService({
+      CLIENT_PAGE: 'https://app.classroot.in',
+      CREDENTIALS_ENCRYPTION_KEY: 'unit-test-encryption-secret',
+      SMTP_FROM: 'openlms@billionlogic.com',
+    });
+    const cryptoSvc = new CredentialEncryptionService(configService);
+
+    expect(() => assertSafeSmtpHost('127.0.0.1', false)).toThrow(
+      BadRequestException,
+    );
+    expect(() => assertSafeSmtpHost('169.254.169.254', false)).toThrow(
+      BadRequestException,
+    );
+    expect(() => assertSafeSmtpHost('mail.internal', false)).toThrow(
+      BadRequestException,
+    );
+
+    const service = new NotificationService(
+      repoMock,
+      themeServiceMock,
+      configService,
+      undefined,
+      cryptoSvc,
+      tenantRepoMock,
+    );
+
+    // Save with raw secret
+    const saved = await service.upsertSmtpConfig(tenantId, {
+      enabled: true,
+      smtpHost: 'smtp.resend.com',
+      smtpPort: 465,
+      smtpSecure: true,
+      smtpUsername: 'resend',
+      smtpPassword: 're_live_supersecret_9876',
+      fromName: 'TheCoder Academy',
+      fromEmail: 'hello@thecoder.in',
+      replyToEmail: 'support@thecoder.in',
+    });
+
+    expect(saved.configured).toBe(true);
+    expect(saved.hasPassword).toBe(true);
+    expect(saved.passwordPreview).toBe('••••9876');
+    expect(JSON.stringify(saved)).not.toContain('re_live_supersecret_9876');
+    expect(storedConfig?.smtp_password_encrypted).toMatch(/^v1:/);
+
+    // Updating without re-entering password preserves encrypted credential
+    const updated = await service.upsertSmtpConfig(tenantId, {
+      enabled: true,
+      smtpHost: 'smtp.resend.com',
+      smtpPort: 465,
+      smtpSecure: true,
+      smtpUsername: 'resend',
+      fromName: 'TheCoder Official',
+      fromEmail: 'hello@thecoder.in',
+    });
+    expect(updated.passwordPreview).toBe('••••9876');
+
+    const tenantSendMail = jest.fn(async () => ({ messageId: 'whitelabel-1' }));
+    const createTransportSpy = jest
+      .spyOn(nodemailer, 'createTransport')
+      .mockReturnValue({ sendMail: tenantSendMail } as any);
+
+    try {
+      const receiptLog: any = await service.sendEnrollmentReceiptEmail(
+        tenantId,
+        'student@example.com',
+        'Ada',
+        'Systems 101',
+        'systems-101',
+        '₹2,999',
+      );
+
+      expect(createTransportSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          host: 'smtp.resend.com',
+          port: 465,
+          secure: true,
+          auth: { user: 'resend', pass: 're_live_supersecret_9876' },
+        }),
+      );
+      expect(tenantSendMail).toHaveBeenCalledWith(
+        expect.objectContaining({
+          from: 'TheCoder Official <hello@thecoder.in>',
+          to: 'student@example.com',
+        }),
+      );
+      const sentMailArg = (tenantSendMail.mock.calls[0] as any)[0];
+      expect(sentMailArg.html).toContain('https://learn.thecoder.in');
+      expect(receiptLog.metadata).toMatchObject({
+        transport: 'tenant_smtp',
+        fromEmail: 'hello@thecoder.in',
+      });
+    } finally {
+      createTransportSpy.mockRestore();
+    }
   });
 });

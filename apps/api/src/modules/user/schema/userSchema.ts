@@ -2,6 +2,7 @@ import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument } from 'mongoose';
 import { v4 as uuidv4 } from 'uuid';
 import { hash } from 'bcrypt';
+import { TenantPlan } from '@openlms/types';
 
 import { AuthProvider } from 'src/types/auth/userEnum.types';
 import { Role } from 'src/modules/common/rbac/rbac';
@@ -135,6 +136,17 @@ export class UserSchema {
     default: AuthProvider.LOCAL,
   })
   provider: string;
+
+  @Prop({
+    type: String,
+    default: TenantPlan.DEMO,
+    lowercase: true,
+    trim: true,
+  })
+  entitled_plan?: string;
+
+  @Prop({ type: Date })
+  entitled_plan_expires_at?: Date;
 }
 
 export const userSchema = SchemaFactory.createForClass(UserSchema);

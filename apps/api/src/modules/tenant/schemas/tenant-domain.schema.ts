@@ -44,6 +44,9 @@ export class TenantDomain {
   @Prop({ type: String })
   cname_target?: string;
 
+  @Prop({ type: String })
+  cloudflare_hostname_id?: string;
+
   @Prop({ type: [Object], default: undefined })
   external_challenges?: Array<{
     type: string;

@@ -1,4 +1,8 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { Types } from 'mongoose';
 import { CourseAccessType, CoursePublishStatus } from '@openlms/types';
 import { CacheService } from 'src/modules/cache/cache.service';
@@ -185,5 +189,58 @@ describe('CourseService', () => {
       moduleId,
       [l2, l1],
     );
+  });
+
+  it('supports soft delete to Trash, restore as Draft, and permanent deletion', async () => {
+    const courseId = new Types.ObjectId().toHexString();
+    const trashedDoc = {
+      _id: courseId,
+      slug: 'legacy-bootcamp',
+      title: 'Legacy Bootcamp',
+      status: CoursePublishStatus.ARCHIVED,
+      deleted_at: new Date('2026-12-19T00:00:00Z'),
+    };
+    const restoredDoc = {
+      _id: courseId,
+      slug: 'legacy-bootcamp',
+      title: 'Legacy Bootcamp',
+      status: CoursePublishStatus.DRAFT,
+      deleted_at: null,
+    };
+
+    const repoMock: any = {
+      softDeleteCourse: jest.fn().mockResolvedValue(trashedDoc),
+      findDeletedCourses: jest.fn().mockResolvedValue([trashedDoc]),
+      findByIdLean: jest
+        .fn()
+        .mockResolvedValueOnce(trashedDoc)
+        .mockResolvedValueOnce({ ...restoredDoc, deleted_at: null })
+        .mockResolvedValueOnce(trashedDoc),
+      restoreCourse: jest.fn().mockResolvedValue(restoredDoc),
+      hardDeleteCourse: jest.fn().mockResolvedValue(trashedDoc),
+    };
+
+    const service = new CourseService(repoMock, cacheService);
+
+    const soft = await service.softDeleteCourse(tenantId, courseId);
+    expect(soft).toMatchObject({
+      deleted: true,
+      softDeleted: true,
+      courseId,
+    });
+
+    const trash = await service.listTrashedCourses(tenantId);
+    expect(trash).toHaveLength(1);
+
+    const restored = await service.restoreCourse(tenantId, courseId);
+    expect(restored.status).toBe(CoursePublishStatus.DRAFT);
+
+    await expect(
+      service.permanentlyDeleteCourse(tenantId, courseId),
+    ).rejects.toThrow(BadRequestException);
+
+    const purged = await service.permanentlyDeleteCourse(tenantId, courseId);
+    expect(purged).toEqual({ deleted: true, permanent: true, courseId });
+    expect(repoMock.hardDeleteCourse).toHaveBeenCalledWith(tenantId, courseId);
   });
 });

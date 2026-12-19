@@ -1,7 +1,14 @@
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
+import { Course, CourseSchema } from '../course/schema/course.schema';
 import { MembershipModule } from '../membership/membership.module';
 import { ThemeModule } from '../theme/theme.module';
+import { UserModule } from '../user/user.module';
+import {
+  VideoAsset,
+  VideoAssetSchema,
+} from '../video/schema/video-asset.schema';
+import { CloudflareDomainsService } from './cloudflare-domains.service';
 import { TenantRepository } from './repository/tenant.repository';
 import {
   TenantDomain,
@@ -18,18 +25,27 @@ import { VercelDomainsService } from './vercel-domains.service';
     MongooseModule.forFeature([
       { name: Tenant.name, schema: TenantSchema },
       { name: TenantDomain.name, schema: TenantDomainSchema },
+      { name: Course.name, schema: CourseSchema },
+      { name: VideoAsset.name, schema: VideoAssetSchema },
     ]),
     MembershipModule,
     ThemeModule,
+    UserModule,
   ],
   controllers: [TenantController],
   providers: [
     TenantRepository,
     TenantService,
     VercelDomainsService,
+    CloudflareDomainsService,
     TenantResolutionMiddleware,
   ],
-  exports: [TenantRepository, TenantService, VercelDomainsService],
+  exports: [
+    TenantRepository,
+    TenantService,
+    VercelDomainsService,
+    CloudflareDomainsService,
+  ],
 })
 export class TenantModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {

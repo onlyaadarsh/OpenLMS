@@ -85,9 +85,13 @@ export class Course {
 
   @Prop({ type: Number, default: 0 })
   total_lessons: number;
+
+  @Prop({ type: Date, default: null, index: true })
+  deleted_at?: Date | null;
 }
 
 export const CourseSchema = SchemaFactory.createForClass(Course);
 CourseSchema.plugin(tenantScopePlugin);
 CourseSchema.index({ tenant_id: 1, slug: 1 }, { unique: true });
 CourseSchema.index({ tenant_id: 1, status: 1, category: 1 });
+CourseSchema.index({ tenant_id: 1, deleted_at: 1, updatedAt: -1 });

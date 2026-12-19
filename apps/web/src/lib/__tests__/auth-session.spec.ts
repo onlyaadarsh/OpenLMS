@@ -29,10 +29,10 @@ describe('Admin vs Learner session routing helpers', () => {
     expect(canAccessStudio(makeActor([], true))).toBe(true);
   });
 
-  it('routes admins/instructors to /studio and learners to /my-learning', () => {
-    expect(getPostAuthRedirectPath([TenantRole.LEARNER])).toBe('/my-learning');
-    expect(getPostAuthRedirectPath([])).toBe('/my-learning');
-    expect(getPostAuthRedirectPath(undefined)).toBe('/my-learning');
+  it('routes admins/instructors to /studio and learners to /', () => {
+    expect(getPostAuthRedirectPath([TenantRole.LEARNER])).toBe('/');
+    expect(getPostAuthRedirectPath([])).toBe('/');
+    expect(getPostAuthRedirectPath(undefined)).toBe('/');
     expect(getPostAuthRedirectPath([TenantRole.TENANT_OWNER])).toBe('/studio');
     expect(getPostAuthRedirectPath([TenantRole.TENANT_ADMIN])).toBe('/studio');
     expect(getPostAuthRedirectPath([TenantRole.INSTRUCTOR])).toBe('/studio');

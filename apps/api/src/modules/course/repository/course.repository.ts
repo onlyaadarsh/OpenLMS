@@ -58,6 +58,7 @@ export class CourseRepository {
         tenant_id: new Types.ObjectId(tenantId),
         slug: slug.toLowerCase(),
         status: CoursePublishStatus.PUBLISHED,
+        deleted_at: null,
       })
       .lean();
   }
@@ -65,25 +66,37 @@ export class CourseRepository {
   async findByIdInTenant(
     tenantId: string,
     courseId: string,
+    includeDeleted = false,
   ): Promise<CourseDocument | null> {
     if (!Types.ObjectId.isValid(courseId)) return null;
     return this.courseModel.findOne({
       _id: new Types.ObjectId(courseId),
       tenant_id: new Types.ObjectId(tenantId),
+      ...(includeDeleted ? {} : { deleted_at: null }),
     });
   }
 
   async findByIdLean(
     tenantId: string,
     courseId: string,
+    includeDeleted = false,
   ): Promise<Record<string, any> | null> {
     if (!Types.ObjectId.isValid(courseId)) return null;
     return this.courseModel
       .findOne({
         _id: new Types.ObjectId(courseId),
         tenant_id: new Types.ObjectId(tenantId),
+        ...(includeDeleted ? {} : { deleted_at: null }),
       })
       .lean();
+  }
+
+  async countByTenant(tenantId: string): Promise<number> {
+    if (!Types.ObjectId.isValid(tenantId)) return 0;
+    return this.courseModel.countDocuments({
+      tenant_id: new Types.ObjectId(tenantId),
+      deleted_at: null,
+    });
   }
 
   async createCourse(data: Record<string, any>): Promise<CourseDocument> {
@@ -96,10 +109,92 @@ export class CourseRepository {
 
   async findManagedCourses(tenantId: string): Promise<Array<Record<string, any>>> {
     return this.courseModel
-      .find({ tenant_id: new Types.ObjectId(tenantId) })
+      .find({ tenant_id: new Types.ObjectId(tenantId), deleted_at: null })
       .sort({ updatedAt: -1 })
       .lean()
       .exec();
+  }
+
+  async findDeletedCourses(tenantId: string): Promise<Array<Record<string, any>>> {
+    return this.courseModel
+      .find({
+        tenant_id: new Types.ObjectId(tenantId),
+        deleted_at: { $ne: null },
+      })
+      .sort({ deleted_at: -1 })
+      .lean()
+      .exec();
+  }
+
+  async softDeleteCourse(
+    tenantId: string,
+    courseId: string,
+  ): Promise<CourseDocument | null> {
+    if (!Types.ObjectId.isValid(courseId)) return null;
+    return this.courseModel.findOneAndUpdate(
+      {
+        _id: new Types.ObjectId(courseId),
+        tenant_id: new Types.ObjectId(tenantId),
+        deleted_at: null,
+      },
+      {
+        $set: {
+          deleted_at: new Date(),
+          status: CoursePublishStatus.ARCHIVED,
+        },
+      },
+      { new: true },
+    );
+  }
+
+  async restoreCourse(
+    tenantId: string,
+    courseId: string,
+  ): Promise<CourseDocument | null> {
+    if (!Types.ObjectId.isValid(courseId)) return null;
+    return this.courseModel.findOneAndUpdate(
+      {
+        _id: new Types.ObjectId(courseId),
+        tenant_id: new Types.ObjectId(tenantId),
+        deleted_at: { $ne: null },
+      },
+      {
+        $set: {
+          deleted_at: null,
+          status: CoursePublishStatus.DRAFT,
+        },
+      },
+      { new: true },
+    );
+  }
+
+  async hardDeleteCourse(
+    tenantId: string,
+    courseId: string,
+  ): Promise<Record<string, any> | null> {
+    if (!Types.ObjectId.isValid(courseId)) return null;
+    const tenantObjectId = new Types.ObjectId(tenantId);
+    const courseObjectId = new Types.ObjectId(courseId);
+    const deleted = await this.courseModel
+      .findOneAndDelete({
+        _id: courseObjectId,
+        tenant_id: tenantObjectId,
+      })
+      .lean();
+    if (!deleted) return null;
+
+    await Promise.all([
+      this.moduleModel.deleteMany({
+        tenant_id: tenantObjectId,
+        course_id: courseObjectId,
+      }),
+      this.lessonModel.deleteMany({
+        tenant_id: tenantObjectId,
+        course_id: courseObjectId,
+      }),
+    ]);
+
+    return deleted;
   }
 
   async findPublicCatalog(
@@ -109,6 +204,7 @@ export class CourseRepository {
     const query: Record<string, any> = {
       tenant_id: new Types.ObjectId(tenantId),
       status: CoursePublishStatus.PUBLISHED,
+      deleted_at: null,
     };
 
     if (filters.category) query.category = filters.category;

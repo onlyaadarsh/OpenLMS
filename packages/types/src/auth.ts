@@ -101,6 +101,43 @@ export const ResetPasswordConfirmSchema = z.object({
     .max(64, 'Password must be at most 64 characters'),
 });
 
+export const TenantGoogleAuthConfigInputSchema = z.object({
+  enabled: z.boolean().default(true),
+  clientId: z
+    .string()
+    .trim()
+    .min(10, 'Google Client ID is required')
+    .max(255),
+  clientSecret: z.string().max(500).optional(),
+  allowSignUp: z.boolean().default(true),
+});
+
+export type TenantGoogleAuthConfigInput = z.infer<
+  typeof TenantGoogleAuthConfigInputSchema
+>;
+
+export interface TenantGoogleAuthConfigView {
+  configured: boolean;
+  enabled: boolean;
+  clientId: string;
+  hasClientSecret: boolean;
+  clientSecretPreview?: string;
+  allowSignUp: boolean;
+  callbackUrls: string[];
+  javascriptOrigins: string[];
+}
+
+export interface TenantAuthConfigSummary {
+  google: TenantGoogleAuthConfigView;
+}
+
+export interface PublicTenantAuthProvidersResponse {
+  google: {
+    enabled: boolean;
+    allowSignUp: boolean;
+  };
+}
+
 export type ForgotPasswordInput = z.infer<typeof ForgotPasswordInputSchema>;
 export type ResetPasswordConfirmInput = z.infer<
   typeof ResetPasswordConfirmSchema

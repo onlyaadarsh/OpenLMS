@@ -26,7 +26,7 @@ export function getPostAuthRedirectPath(
   if (Array.isArray(roles) && roles.some((r) => STUDIO_ALLOWED_ROLES.has(r))) {
     return '/studio';
   }
-  return '/my-learning';
+  return '/';
 }
 
 export function sanitizeInternalRedirectPath(

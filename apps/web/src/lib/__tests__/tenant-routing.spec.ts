@@ -3,6 +3,7 @@ import {
   buildStudioLoginRedirectPath,
   extractTenantSubPath,
   hasUnexpiredJwtCookie,
+  isAppControlHost,
   isPlatformRootHost,
   isProtectedStudioPath,
   normalizeHostname,
@@ -10,6 +11,13 @@ import {
 } from '../tenant-routing';
 import { sanitizeInternalRedirectPath } from '../client/auth-session';
 import { extractApiErrorMessage, withBasePath } from '../client/tenant-client';
+import {
+  formatPlanBadgeLabel,
+  getSaasPricingUrl,
+  resolvePostAuthDestination,
+  resolveWorkspaceConsoleUrl,
+  resolveWorkspaceUrls,
+} from '../client/tenant-usage';
 
 describe('Multi-tenant Edge routing helpers', () => {
   it('normalizes hosts and detects platform root domains', () => {
@@ -18,9 +26,22 @@ describe('Multi-tenant Edge routing helpers', () => {
     expect(isPlatformRootHost('openlms.io', 'openlms.io')).toBe(true);
     expect(isPlatformRootHost('acme.openlms.io', 'openlms.io')).toBe(false);
     expect(isPlatformRootHost('learn.acme.com', 'openlms.io')).toBe(false);
+    expect(isAppControlHost('app.classroot.in', 'classroot.in')).toBe(true);
+    expect(isAppControlHost('thecoder.classroot.in', 'classroot.in')).toBe(false);
+    expect(
+      resolveTenantRouting({
+        pathname: '/workspace',
+        hostname: 'app.classroot.in',
+        rootDomain: 'classroot.in',
+      }),
+    ).toEqual({
+      kind: 'next',
+      basePath: '',
+      isAppHost: true,
+    });
   });
 
-  it('rewrites subdomain and custom domain requests into /sites/[tenant]', () => {
+  it('rewrites subdomain and custom domain requests into /<hostname>', () => {
     expect(
       resolveTenantRouting({
         pathname: '/courses',
@@ -29,7 +50,7 @@ describe('Multi-tenant Edge routing helpers', () => {
       }),
     ).toEqual({
       kind: 'rewrite',
-      pathname: '/sites/acme.openlms.io/courses',
+      pathname: '/acme.openlms.io/courses',
       tenantHost: 'acme.openlms.io',
       basePath: '',
     });
@@ -42,28 +63,27 @@ describe('Multi-tenant Edge routing helpers', () => {
       }),
     ).toEqual({
       kind: 'rewrite',
-      pathname: '/sites/learn.acme.com',
+      pathname: '/learn.acme.com',
       tenantHost: 'learn.acme.com',
       basePath: '',
     });
   });
 
-  it('supports /site/<slug> local preview routing and basePath link prefixes', () => {
+  it('supports direct /<slug> local preview routing and basePath link prefixes', () => {
     expect(
       resolveTenantRouting({
-        pathname: '/site/leadership-lab/courses',
+        pathname: '/leadership-lab/courses',
         hostname: 'localhost',
         rootDomain: 'openlms.io',
       }),
     ).toEqual({
-      kind: 'rewrite',
-      pathname: '/sites/leadership-lab/courses',
+      kind: 'next',
       tenantSlug: 'leadership-lab',
-      basePath: '/site/leadership-lab',
+      basePath: '/leadership-lab',
     });
 
-    expect(withBasePath('/site/leadership-lab', '/courses')).toBe(
-      '/site/leadership-lab/courses',
+    expect(withBasePath('/leadership-lab', '/courses')).toBe(
+      '/leadership-lab/courses',
     );
     expect(withBasePath('', '/courses')).toBe('/courses');
   });
@@ -87,12 +107,12 @@ describe('Multi-tenant Edge routing helpers', () => {
 
   it('detects protected /studio paths, validates JWT expiry, and builds safe login redirects', () => {
     const pathDecision = resolveTenantRouting({
-      pathname: '/site/thecoder/studio/courses/123',
+      pathname: '/thecoder/studio/courses/123',
       hostname: 'localhost',
       rootDomain: 'openlms.io',
     });
-    expect(isProtectedStudioPath(pathDecision, '/site/thecoder/studio/courses/123')).toBe(true);
-    expect(extractTenantSubPath(pathDecision, '/site/thecoder/studio/courses/123')).toBe('/studio/courses/123');
+    expect(isProtectedStudioPath(pathDecision, '/thecoder/studio/courses/123')).toBe(true);
+    expect(extractTenantSubPath(pathDecision, '/thecoder/studio/courses/123')).toBe('/studio/courses/123');
     expect(
       buildStudioLoginRedirectPath({
         basePath: pathDecision.basePath,
@@ -100,7 +120,7 @@ describe('Multi-tenant Edge routing helpers', () => {
         search: '?tab=cover',
         reason: 'unauthorized',
       }),
-    ).toBe('/site/thecoder/login?next=%2Fstudio%2Fcourses%2F123%3Ftab%3Dcover&reason=unauthorized');
+    ).toBe('/thecoder/login?next=%2Fstudio%2Fcourses%2F123%3Ftab%3Dcover&reason=unauthorized');
 
     const hostDecision = resolveTenantRouting({
       pathname: '/studio',
@@ -128,5 +148,70 @@ describe('Multi-tenant Edge routing helpers', () => {
     expect(sanitizeInternalRedirectPath('//evil.com')).toBeNull();
     expect(sanitizeInternalRedirectPath('/login?next=/studio')).toBeNull();
     expect(sanitizeInternalRedirectPath('/studio/courses/123')).toBe('/studio/courses/123');
+  });
+
+  it('formats plan badge labels and builds external SaaS pricing URLs', () => {
+    expect(formatPlanBadgeLabel('demo')).toBe('Free');
+    expect(formatPlanBadgeLabel('free')).toBe('Free');
+    expect(formatPlanBadgeLabel(undefined)).toBe('Free');
+    expect(formatPlanBadgeLabel('starter')).toBe('Starter');
+    expect(formatPlanBadgeLabel('pro')).toBe('Pro');
+    expect(formatPlanBadgeLabel('platinum')).toBe('Platinum');
+    expect(formatPlanBadgeLabel('enterprise')).toBe('Platinum');
+
+    expect(getSaasPricingUrl()).toContain('/pricing');
+    expect(getSaasPricingUrl('tenant-123')).toContain('tenantId=tenant-123');
+
+    expect(resolvePostAuthDestination([])).toBe('/onboarding');
+    expect(
+      resolvePostAuthDestination([
+        {
+          slug: 'alpha',
+          studioUrl: 'https://alpha.classroot.in/studio',
+          storefrontUrl: 'https://alpha.classroot.in',
+        },
+      ]),
+    ).toBe('https://alpha.classroot.in/studio');
+    expect(
+      resolvePostAuthDestination([{ slug: 'alpha' }]),
+    ).toBe('/alpha/studio');
+    expect(
+      resolvePostAuthDestination([{ slug: 'alpha', status: 'suspended' }]),
+    ).toBe('/workspace');
+    expect(
+      resolvePostAuthDestination([
+        { slug: 'alpha' },
+        { slug: 'beta' },
+      ]),
+    ).toBe('/workspace');
+    expect(
+      resolvePostAuthDestination([{ slug: 'alpha' }], '/alpha/studio/courses'),
+    ).toBe('/alpha/studio/courses');
+
+    expect(resolveWorkspaceUrls({ slug: 'alpha' })).toEqual({
+      studioUrl: '/alpha/studio',
+      storefrontUrl: '/alpha',
+      displayHost: '/alpha',
+    });
+
+    expect(resolveWorkspaceConsoleUrl({ basePath: '/alpha' })).toBe(
+      '/workspace',
+    );
+    expect(
+      resolveWorkspaceConsoleUrl({ hostname: 'localhost', port: '3000' }),
+    ).toBe('/workspace');
+    expect(
+      resolveWorkspaceConsoleUrl({
+        hostname: 'alpha.localhost',
+        protocol: 'http:',
+        port: '3000',
+      }),
+    ).toBe('http://localhost:3000/workspace');
+    expect(
+      resolveWorkspaceConsoleUrl({
+        hostname: 'alpha.classroot.in',
+        rootDomain: 'classroot.in',
+      }),
+    ).toBe('https://app.classroot.in/workspace');
   });
 });

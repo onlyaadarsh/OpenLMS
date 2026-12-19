@@ -2,11 +2,13 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   Headers,
   HttpCode,
   HttpStatus,
   Logger,
+  Optional,
   Patch,
   Post,
   Put,
@@ -21,20 +23,28 @@ import {
   AuthenticatedActor,
   ForgotPasswordInput,
   ForgotPasswordInputSchema,
+  Permission,
   ResetPasswordConfirmInput,
   ResetPasswordConfirmSchema,
+  TenantGoogleAuthConfigInput,
+  TenantGoogleAuthConfigInputSchema,
   UpdateProfileInput,
   UpdateProfileInputSchema,
 } from '@openlms/types';
 import { Request, Response } from 'express';
 import { z } from 'zod';
 import { CurrentActor } from 'src/modules/common/decorators/current-actor.decorator';
+import { RequirePermissions } from 'src/modules/common/decorators/permission.decorator';
+import { RequestContext } from 'src/modules/common/context/requestContext';
+import { PermissionGuard } from 'src/modules/common/guards/permission.guard';
+import { TenantGuard } from 'src/modules/common/guards/tenant.guard';
 import { UserService } from 'src/modules/user/service/user.service';
 import { AuthProvider } from 'src/types/auth/userEnum.types';
 import { GoogleUser } from 'src/types/auth/userType';
 import { ZodValidationPipe } from 'src/validation/zod-validation.pipe';
 import { LoginDto } from '../dto/auth.dto';
 import { AuthService } from '../service/auth.service';
+import { TenantGoogleOAuthService } from '../service/tenant-google-oauth.service';
 import {
   GoogleOauthGuard,
   JwtAuthGuard,
@@ -56,7 +66,37 @@ export class AuthController {
     private readonly userService: UserService,
     private readonly configService: ConfigService,
     private readonly logger: Logger,
+    @Optional()
+    private readonly tenantGoogleOAuthService?: TenantGoogleOAuthService,
+    @Optional()
+    private readonly requestContext?: RequestContext,
   ) {}
+
+  private getAuthCookieOptions(
+    maxAge = 24 * 60 * 60 * 1000,
+    requestHost?: string,
+  ) {
+    const domain = (process.env.AUTH_COOKIE_DOMAIN || '').trim().toLowerCase();
+    const bareDomain = domain.replace(/^\./, '');
+    const normalizedHost = (requestHost || '')
+      .split(',')[0]
+      .trim()
+      .toLowerCase()
+      .split(':')[0];
+    const shouldIncludeDomain =
+      Boolean(domain) &&
+      (!normalizedHost ||
+        normalizedHost === bareDomain ||
+        normalizedHost.endsWith(`.${bareDomain}`));
+
+    return {
+      httpOnly: true,
+      sameSite: 'lax' as const,
+      secure: process.env.NODE_ENV === 'production',
+      maxAge,
+      ...(shouldIncludeDomain ? { domain } : {}),
+    };
+  }
 
   @Post('/register')
   async register(
@@ -69,12 +109,7 @@ export class AuthController {
       payload,
       this.extractTrustedHostHeader(req),
     );
-    res.cookie('access_token', result.access_token, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: process.env.NODE_ENV === 'production',
-      maxAge: 24 * 60 * 60 * 1000,
-    });
+    res.cookie('access_token', result.access_token, this.getAuthCookieOptions());
     return result;
   }
 
@@ -84,12 +119,7 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const result = await this.authService.login(payload.email, payload.password);
-    res.cookie('access_token', result.access_token, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: process.env.NODE_ENV === 'production',
-      maxAge: 24 * 60 * 60 * 1000,
-    });
+    res.cookie('access_token', result.access_token, this.getAuthCookieOptions());
     return result;
   }
 
@@ -188,6 +218,104 @@ export class AuthController {
     // Redirects via GoogleStrategy
   }
 
+  @Get('tenant/providers')
+  getPublicTenantProviders(@Query('tenant') tenant?: string) {
+    if (!this.tenantGoogleOAuthService) {
+      return { google: { enabled: false, allowSignUp: false } };
+    }
+    return this.tenantGoogleOAuthService.getPublicProviders(tenant);
+  }
+
+  @Get('tenant/google')
+  async startTenantGoogleAuth(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query('tenant') tenant?: string,
+    @Query('next') next?: string,
+  ) {
+    if (!this.tenantGoogleOAuthService) {
+      throw new BadRequestException('Tenant Google OAuth is unavailable');
+    }
+    const url = await this.tenantGoogleOAuthService.buildStartRedirectUrl({
+      req,
+      tenantParam: tenant,
+      nextParam: next,
+    });
+    return res.redirect(url);
+  }
+
+  @Get('tenant/google/redirect')
+  async tenantGoogleAuthCallback(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query('code') code?: string,
+    @Query('state') state?: string,
+    @Query('error') error?: string,
+  ) {
+    if (!this.tenantGoogleOAuthService) {
+      throw new BadRequestException('Tenant Google OAuth is unavailable');
+    }
+    const result = await this.tenantGoogleOAuthService.handleCallback({
+      code,
+      state,
+      error,
+    });
+    if (result.accessToken) {
+      const redirectHost = (() => {
+        try {
+          return new URL(result.redirectUrl).hostname;
+        } catch {
+          return this.extractTrustedHostHeader(req);
+        }
+      })();
+      res.cookie(
+        'access_token',
+        result.accessToken,
+        this.getAuthCookieOptions(undefined, redirectHost),
+      );
+    }
+    return res.redirect(result.redirectUrl);
+  }
+
+  @Get('tenant-config')
+  @UseGuards(JwtAuthGuard, TenantGuard, PermissionGuard)
+  @RequirePermissions(Permission.TENANT_MANAGE)
+  getTenantAuthConfig() {
+    const tenantId = this.requestContext?.get('tenantId');
+    if (!tenantId || !this.tenantGoogleOAuthService) {
+      throw new BadRequestException('Tenant context required');
+    }
+    return this.tenantGoogleOAuthService.getTenantAuthConfig(tenantId);
+  }
+
+  @Put('tenant-config/google')
+  @UseGuards(JwtAuthGuard, TenantGuard, PermissionGuard)
+  @RequirePermissions(Permission.TENANT_MANAGE)
+  upsertTenantGoogleConfig(
+    @Body(new ZodValidationPipe(TenantGoogleAuthConfigInputSchema))
+    body: TenantGoogleAuthConfigInput,
+  ) {
+    const tenantId = this.requestContext?.get('tenantId');
+    if (!tenantId || !this.tenantGoogleOAuthService) {
+      throw new BadRequestException('Tenant context required');
+    }
+    return this.tenantGoogleOAuthService.upsertTenantGoogleConfig(
+      tenantId,
+      body,
+    );
+  }
+
+  @Delete('tenant-config/google')
+  @UseGuards(JwtAuthGuard, TenantGuard, PermissionGuard)
+  @RequirePermissions(Permission.TENANT_MANAGE)
+  deleteTenantGoogleConfig() {
+    const tenantId = this.requestContext?.get('tenantId');
+    if (!tenantId || !this.tenantGoogleOAuthService) {
+      throw new BadRequestException('Tenant context required');
+    }
+    return this.tenantGoogleOAuthService.deleteTenantGoogleConfig(tenantId);
+  }
+
   @Get('google/redirect')
   @UseGuards(GoogleOauthGuard)
   async googleAuthCallback(@Req() req: Request, @Res() res: Response) {
@@ -216,12 +344,7 @@ export class AuthController {
 
         const token = await this.authService.signedPayload(req.user);
 
-        res.cookie('access_token', token, {
-          httpOnly: true,
-          maxAge: 24 * 60 * 60 * 1000,
-          sameSite: 'lax',
-          secure: process.env.NODE_ENV === 'production',
-        });
+        res.cookie('access_token', token, this.getAuthCookieOptions());
 
         return res.redirect(redirectURI ?? '/api/v1');
       }
@@ -233,12 +356,18 @@ export class AuthController {
 
   @Get('logout')
   logout(@Res() res: Response) {
-    res.clearCookie('access_token');
+    const domain = (process.env.AUTH_COOKIE_DOMAIN || '').trim();
+    res.clearCookie('access_token', domain ? { domain } : undefined);
     return res.json({
       success: true,
       error: false,
       message: 'Logout Success',
     });
+  }
+
+  @Post('logout')
+  logoutPost(@Res() res: Response) {
+    return this.logout(res);
   }
 
   @UseGuards(LocalAdminAuthGuard)

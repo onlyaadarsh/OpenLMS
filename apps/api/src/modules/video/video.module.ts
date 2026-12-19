@@ -4,6 +4,7 @@ import { CacheModule } from 'src/modules/cache/cache.module';
 import { CourseModule } from 'src/modules/course/course.module';
 import { EnrollmentModule } from 'src/modules/enrollment/enrollment.module';
 import { StorageModule } from 'src/modules/storage/storage.module';
+import { TenantModule } from 'src/modules/tenant/tenant.module';
 import { VideoController } from './controller/video.controller';
 import { VideoRepository } from './repository/video.repository';
 import { VideoAsset, VideoAssetSchema } from './schema/video-asset.schema';
@@ -18,6 +19,7 @@ import { VideoService } from './service/video.service';
     ]),
     StorageModule,
     CacheModule,
+    TenantModule,
     forwardRef(() => CourseModule),
     forwardRef(() => EnrollmentModule),
   ],
