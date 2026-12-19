@@ -196,7 +196,7 @@ describe('AuthService', () => {
       notificationMock.sendPasswordResetEmail.mock.calls[0];
     expect(recipientEmail).toBe('ada@acme.com');
     expect(resetUrl).toMatch(
-      /^http:\/\/localhost:3000\/site\/acme\/reset-password\?token=/,
+      /^http:\/\/localhost:3000\/acme\/reset-password\?token=/,
     );
     expect(resetUrl).not.toContain('evil.attacker.com');
 
@@ -321,5 +321,48 @@ describe('AuthService', () => {
     expect(updated.actor.profilePictureUrl).toBe(
       '/api/v1/storage/public?key=tenants/t1/avatars/pic.png',
     );
+  });
+
+  it('includes saasPlansEnabled flag in getCurrentProfile for open-source vs SaaS decoupling', async () => {
+    const actor: any = {
+      userId: String(userObjectId),
+      email: 'ada@acme.com',
+      isSuperAdmin: false,
+      roles: [],
+      permissions: [],
+    };
+    const membershipMock: any = {
+      listUserMemberships: jest.fn().mockResolvedValue([]),
+    };
+    const userRepoMock: any = {
+      findByIdLean: jest.fn().mockResolvedValue({
+        _id: userObjectId,
+        entitled_plan: 'demo',
+      }),
+    };
+
+    const ossAuth = new AuthService(
+      new JwtService({ secret: 'test-secret' }),
+      userRepoMock,
+      {} as any,
+      membershipMock,
+      { isSaasPlansEnabled: () => false } as any,
+      { get: jest.fn() } as unknown as RequestContext,
+      new ConfigService({ JWT_SECRET_KEY: 'test-secret' }),
+    );
+    const ossProfile = await ossAuth.getCurrentProfile(actor);
+    expect(ossProfile.saasPlansEnabled).toBe(false);
+
+    const saasAuth = new AuthService(
+      new JwtService({ secret: 'test-secret' }),
+      userRepoMock,
+      {} as any,
+      membershipMock,
+      { isSaasPlansEnabled: () => true } as any,
+      { get: jest.fn() } as unknown as RequestContext,
+      new ConfigService({ JWT_SECRET_KEY: 'test-secret' }),
+    );
+    const saasProfile = await saasAuth.getCurrentProfile(actor);
+    expect(saasProfile.saasPlansEnabled).toBe(true);
   });
 });

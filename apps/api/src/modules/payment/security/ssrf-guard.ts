@@ -91,3 +91,51 @@ export function assertSafeGatewayUrl(
 
   return parsed;
 }
+
+/**
+ * Validates outbound custom SMTP hostnames against localhost, internal domains,
+ * and private/link-local IP ranges to prevent SSRF probing from tenant SMTP forms.
+ */
+export function assertSafeSmtpHost(
+  rawHost: string,
+  allowLocalhost = process.env.NODE_ENV !== 'production',
+): string {
+  const host = String(rawHost || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '');
+  if (!host || /[:/@?\s]/.test(host)) {
+    throw new BadRequestException('Invalid SMTP hostname');
+  }
+
+  const isLocal = isLocalhostHost(host);
+  if (isLocal) {
+    if (!allowLocalhost) {
+      throw new BadRequestException(
+        'Localhost SMTP hosts are forbidden in production',
+      );
+    }
+    return host;
+  }
+
+  if (
+    BLOCKED_HOSTNAMES.has(host) ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host.endsWith('.localhost')
+  ) {
+    throw new BadRequestException(
+      'SMTP host points to a blocked internal host',
+    );
+  }
+
+  const ipType = net.isIP(host);
+  if (ipType === 4 && isPrivateIpv4(host)) {
+    throw new BadRequestException('SMTP host points to a private IPv4 address');
+  }
+  if (ipType === 6 && isPrivateIpv6(host)) {
+    throw new BadRequestException('SMTP host points to a private IPv6 address');
+  }
+
+  return host;
+}

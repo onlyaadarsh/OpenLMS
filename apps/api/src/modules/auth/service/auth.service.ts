@@ -15,9 +15,12 @@ import { JwtService } from '@nestjs/jwt';
 import { compare } from 'bcrypt';
 import {
   AuthenticatedActor,
+  getPlanEntitlements,
   MembershipStatus,
+  normalizePlanKey,
   Permission,
   resolvePermissionsForRoles,
+  TenantPlan,
   TenantRole,
   UpdateProfileInput,
 } from '@openlms/types';
@@ -26,6 +29,7 @@ import { CacheService } from 'src/modules/cache/cache.service';
 import { RequestContext } from 'src/modules/common/context/requestContext';
 import { MembershipService } from 'src/modules/membership/membership.service';
 import { NotificationService } from 'src/modules/notification/notification.service';
+import { PlanCatalogService } from 'src/modules/platform-plans/plan-catalog.service';
 import { TenantService } from 'src/modules/tenant/tenant.service';
 import { UserRepository } from 'src/modules/user/repository/user.repository';
 import { UserService } from 'src/modules/user/service/user.service';
@@ -55,6 +59,7 @@ export class AuthService {
     private readonly configService: ConfigService,
     @Optional() private readonly notificationService?: NotificationService,
     @Optional() private readonly cacheService?: CacheService,
+    @Optional() private readonly planCatalogService?: PlanCatalogService,
   ) {}
 
   async register(input: RegisterPayload, incomingHost?: string) {
@@ -220,11 +225,41 @@ export class AuthService {
   }
 
   async getCurrentProfile(actor: AuthenticatedActor) {
-    const memberships = await this.membershipService.listUserMemberships(
-      actor.userId,
-    );
+    const [memberships, user] = await Promise.all([
+      this.membershipService.listUserMemberships(actor.userId),
+      typeof this.userRepository.findByIdLean === 'function'
+        ? this.userRepository.findByIdLean(actor.userId)
+        : Promise.resolve(null),
+    ]);
+    const expiresAt = user?.entitled_plan_expires_at
+      ? new Date(user.entitled_plan_expires_at)
+      : null;
+    const isExpired = Boolean(expiresAt && expiresAt.getTime() <= Date.now());
+    const defaultPlanKey = this.planCatalogService
+      ? await this.planCatalogService.getDefaultPlanKey()
+      : TenantPlan.DEMO;
+    const entitledPlan = isExpired
+      ? defaultPlanKey
+      : normalizePlanKey(user?.entitled_plan);
+    const entitlements = this.planCatalogService
+      ? await this.planCatalogService.getPlanEntitlements(entitledPlan)
+      : getPlanEntitlements(entitledPlan);
+    const saasPlansEnabled =
+      typeof this.tenantService?.isSaasPlansEnabled === 'function'
+        ? this.tenantService.isSaasPlansEnabled()
+        : String(
+            this.configService.get<string>('SAAS_PLANS_ENABLED') ??
+              process.env.SAAS_PLANS_ENABLED ??
+              'false',
+          ).toLowerCase() === 'true';
     return {
       actor,
+      saasPlansEnabled,
+      entitledPlan: entitlements.plan,
+      entitlements,
+      entitledPlanExpiresAt: isExpired
+        ? null
+        : user?.entitled_plan_expires_at || null,
       memberships: memberships.map((m) => ({
         id: String(m._id),
         tenantId: String(m.tenant_id),
@@ -334,7 +369,7 @@ export class AuthService {
     }
 
     if (resolvedSlug) {
-      const sitePathOrigin = `${configuredOrigin}/site/${encodeURIComponent(resolvedSlug)}`;
+      const sitePathOrigin = `${configuredOrigin}/${encodeURIComponent(resolvedSlug)}`;
       return {
         resetBaseUrl: sitePathOrigin,
         siteOrigin: sitePathOrigin,

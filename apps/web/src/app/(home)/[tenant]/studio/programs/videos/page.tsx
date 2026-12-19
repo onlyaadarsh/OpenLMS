@@ -43,6 +43,7 @@ import {
   buildTenantClientHeaders,
   extractApiErrorMessage,
 } from '@/lib/client/tenant-client';
+import { useTenantUsage } from '@/lib/client/tenant-usage';
 import { useVideoProgressSync } from '@/lib/client/video-progress';
 import {
   formatByteSize,
@@ -55,6 +56,11 @@ import {
 
 export default function StudioVideoLibraryPage() {
   const { tenant } = useTenantContext();
+  const {
+    videoLimitReached,
+    maxVideoBytes,
+    refreshUsage,
+  } = useTenantUsage(tenant.slug);
 
   const [videos, setVideos] = useState<VideoAssetSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -112,6 +118,19 @@ export default function StudioVideoLibraryPage() {
   const handleUploadFile = async (file: File) => {
     setError(null);
     setStatusMessage(null);
+    if (videoLimitReached) {
+      setError(
+        'Video library limit reached for your current plan. Upgrade on ClassRoot to upload more videos.',
+      );
+      return;
+    }
+    if (maxVideoBytes && file.size > maxVideoBytes) {
+      const maxMb = Math.round(maxVideoBytes / (1024 * 1024));
+      setError(
+        `File exceeds the ${maxMb} MB per-video limit on your current plan. Upgrade to upload larger videos.`,
+      );
+      return;
+    }
     const controller = new AbortController();
     abortRef.current = controller;
 
@@ -136,6 +155,7 @@ export default function StudioVideoLibraryPage() {
         `Uploaded "${created.title}". Background worker has queued HLS transcoding.`,
       );
       setVideos((prev) => [created, ...prev]);
+      void refreshUsage();
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
         setStatusMessage('Video upload cancelled.');
@@ -200,6 +220,7 @@ export default function StudioVideoLibraryPage() {
       }
       setVideos((prev) => prev.filter((v) => v.id !== videoId));
       setStatusMessage('Video deleted from library.');
+      void refreshUsage();
     } finally {
       setBusyId(null);
     }
@@ -290,14 +311,24 @@ export default function StudioVideoLibraryPage() {
             </div>
 
             <div>
-              <label className="inline-flex h-9 w-full cursor-pointer items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90">
+              <label
+                className={`inline-flex h-9 w-full items-center justify-center gap-2 rounded-md px-4 text-sm font-medium ${
+                  uploadProgress || videoLimitReached
+                    ? 'cursor-not-allowed bg-muted text-muted-foreground opacity-60'
+                    : 'cursor-pointer bg-primary text-primary-foreground hover:bg-primary/90'
+                }`}
+              >
                 <Upload className="h-4 w-4" />
-                {uploadProgress ? 'Uploading...' : 'Select Video File'}
+                {uploadProgress
+                  ? 'Uploading...'
+                  : videoLimitReached
+                    ? 'Video Limit Reached'
+                    : 'Select Video File'}
                 <input
                   type="file"
                   accept="video/mp4,video/quicktime,video/webm,video/x-matroska,video/*"
                   className="sr-only"
-                  disabled={Boolean(uploadProgress)}
+                  disabled={Boolean(uploadProgress) || videoLimitReached}
                   onChange={(e) => {
                     const f = e.target.files?.[0];
                     if (f) void handleUploadFile(f);

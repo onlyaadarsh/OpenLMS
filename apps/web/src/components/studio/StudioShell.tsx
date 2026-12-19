@@ -12,6 +12,7 @@ import {
   ExternalLink,
   Globe,
   GraduationCap,
+  Layers,
   LayoutDashboard,
   LogOut,
   Mail,
@@ -22,13 +23,19 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { TenantRole } from '@openlms/types';
+import { TenantPlan, TenantRole } from '@openlms/types';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ThemeModeToggle } from '@/components/tenant/SiteChrome';
 import { StudioPageSkeleton } from '@/components/studio/StudioPageSkeleton';
 import { useTenantContext, useTenantCopy } from '@/components/tenant/TenantContext';
 import { logoutSession } from '@/lib/client/auth-session';
 import { withBasePath } from '@/lib/client/tenant-client';
+import {
+  getSaasPricingUrl,
+  resolveWorkspaceConsoleUrl,
+  useTenantUsage,
+} from '@/lib/client/tenant-usage';
 import { cn } from '@/lib/utils';
 
 export function StudioShell({ children }: { children: React.ReactNode }) {
@@ -44,7 +51,19 @@ export function StudioShell({ children }: { children: React.ReactNode }) {
     refreshActor,
   } = useTenantContext();
   const { t } = useTenantCopy();
+  const {
+    usageSummary,
+    enforced: saasPlansEnabled,
+    customDomainsEnabled,
+    planLabel,
+  } = useTenantUsage(tenant.slug);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [workspaceUrl, setWorkspaceUrl] = useState('/workspace');
+
+  useEffect(() => {
+    setWorkspaceUrl(resolveWorkspaceConsoleUrl({ basePath }));
+  }, [basePath]);
+  const isInternalWorkspaceUrl = workspaceUrl.startsWith('/');
 
   const isProgramsRoute =
     pathname?.startsWith(withBasePath(basePath, '/studio/courses')) ||
@@ -141,29 +160,49 @@ export function StudioShell({ children }: { children: React.ReactNode }) {
   const sidebarContent = (
     <div className="flex h-full flex-col overflow-hidden">
       <div className="shrink-0 border-b border-border px-4 py-4">
-        <Link
-          href={withBasePath(basePath, '/studio')}
-          className="flex items-center gap-2.5"
-        >
-          {theme.branding.logoLightUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={theme.branding.logoLightUrl}
-              alt={theme.branding.brandName || tenant.name}
-              className="h-8 w-8 rounded-lg border border-border bg-background object-contain p-0.5"
-            />
-          ) : (
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-              <GraduationCap className="h-4 w-4" />
-            </span>
-          )}
-          <div className="min-w-0">
-            <p className="truncate text-sm font-bold text-foreground">
-              {theme.branding.brandName || tenant.name}
-            </p>
-            <p className="text-[11px] text-muted-foreground">Admin Studio</p>
-          </div>
-        </Link>
+        <div className="flex items-center justify-between gap-2">
+          <Link
+            href={withBasePath(basePath, '/studio')}
+            className="flex min-w-0 flex-1 items-center gap-2.5"
+          >
+            {theme.branding.logoLightUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={theme.branding.logoLightUrl}
+                alt={theme.branding.brandName || tenant.name}
+                className="h-8 w-8 shrink-0 rounded-lg border border-border bg-background object-contain p-0.5"
+              />
+            ) : (
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+                <GraduationCap className="h-4 w-4" />
+              </span>
+            )}
+            <div className="min-w-0">
+              <p className="truncate text-sm font-bold text-foreground">
+                {theme.branding.brandName || tenant.name}
+              </p>
+              <p className="text-[11px] text-muted-foreground">Admin Studio</p>
+            </div>
+          </Link>
+          {saasPlansEnabled &&
+          usageSummary?.plan !== TenantPlan.PLATINUM &&
+          !(
+            usageSummary?.entitlements?.maxCourses === null &&
+            usageSummary?.entitlements?.maxVideos === null &&
+            usageSummary?.entitlements?.edgeHosting
+          ) ? (
+            <a
+              href={getSaasPricingUrl()}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex shrink-0 items-center gap-1 rounded-md border border-primary/30 bg-primary/10 px-2 py-1 text-[11px] font-semibold text-primary transition-colors hover:bg-primary hover:text-primary-foreground"
+              title="View your current plan and upgrade options"
+            >
+              <Sparkles className="h-3 w-3" />
+              Upgrade
+            </a>
+          ) : null}
+        </div>
       </div>
 
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3">
@@ -314,23 +353,43 @@ export function StudioShell({ children }: { children: React.ReactNode }) {
           </div>
 
           {singleNavLink('/studio/theme', 'Brand', Palette)}
-          {singleNavLink('/studio/domains', 'Domains', Globe)}
+          {customDomainsEnabled
+            ? singleNavLink('/studio/domains', 'Domains', Globe)
+            : null}
           {singleNavLink('/studio/ai', 'AI Providers', Sparkles)}
           {singleNavLink('/studio/integrations', 'Integrations', Plug)}
           {singleNavLink('/studio/settings', 'Settings', Settings)}
         </nav>
+      </div>
 
-        <div>
+      <div className="shrink-0 space-y-0.5 border-t border-border/60 px-3 py-2">
+        {isInternalWorkspaceUrl ? (
           <Link
-            href={withBasePath(basePath, '/')}
-            target="_blank"
-            rel="noreferrer"
-            className="flex items-center justify-between rounded-lg px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            href={workspaceUrl}
+            onClick={() => setMobileNavOpen(false)}
+            className="flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           >
-            <span>View Live Academy</span>
-            <ExternalLink className="h-3.5 w-3.5" />
+            <Layers className="h-3.5 w-3.5 shrink-0" />
+            <span>All Workspaces</span>
           </Link>
-        </div>
+        ) : (
+          <a
+            href={workspaceUrl}
+            className="flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          >
+            <Layers className="h-3.5 w-3.5 shrink-0" />
+            <span>All Workspaces</span>
+          </a>
+        )}
+        <Link
+          href={withBasePath(basePath, '/')}
+          target="_blank"
+          rel="noreferrer"
+          className="flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        >
+          <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+          <span>View Live Academy</span>
+        </Link>
       </div>
 
       <div className="shrink-0 border-t border-border bg-card px-3 py-2">
@@ -358,28 +417,38 @@ export function StudioShell({ children }: { children: React.ReactNode }) {
                   ? `${actor.firstName} ${actor.lastName || ''}`.trim()
                   : 'Workspace Member'}
               </p>
-              <p className="truncate text-[10px] text-muted-foreground">
-                {(() => {
-                  const labels: string[] = [];
-                  if (actor.isSuperAdmin) labels.push('Super Admin');
-                  for (const role of actor.roles || []) {
-                    if (
-                      role === TenantRole.TENANT_OWNER ||
-                      role === TenantRole.TENANT_ADMIN
-                    ) {
-                      labels.push('Admin');
-                    } else if (role === TenantRole.INSTRUCTOR) {
-                      labels.push('Instructor');
-                    } else if (role === TenantRole.REVIEWER) {
-                      labels.push('Reviewer');
-                    } else if (role === TenantRole.LEARNER) {
-                      labels.push('Learner');
+              <div className="mt-0.5 flex items-center justify-between gap-1.5">
+                <p className="truncate text-[10px] text-muted-foreground">
+                  {(() => {
+                    const labels: string[] = [];
+                    if (actor.isSuperAdmin) labels.push('Super Admin');
+                    for (const role of actor.roles || []) {
+                      if (
+                        role === TenantRole.TENANT_OWNER ||
+                        role === TenantRole.TENANT_ADMIN
+                      ) {
+                        labels.push('Admin');
+                      } else if (role === TenantRole.INSTRUCTOR) {
+                        labels.push('Instructor');
+                      } else if (role === TenantRole.REVIEWER) {
+                        labels.push('Reviewer');
+                      } else if (role === TenantRole.LEARNER) {
+                        labels.push('Learner');
+                      }
                     }
-                  }
-                  const unique = Array.from(new Set(labels));
-                  return unique.length ? unique.join(' · ') : 'Member';
-                })()}
-              </p>
+                    const unique = Array.from(new Set(labels));
+                    return unique.length ? unique.join(' · ') : 'Member';
+                  })()}
+                </p>
+                {saasPlansEnabled && planLabel ? (
+                  <Badge
+                    variant={planLabel === 'Free' ? 'secondary' : 'default'}
+                    className="h-4 shrink-0 px-1.5 text-[9px] font-semibold leading-none"
+                  >
+                    {planLabel}
+                  </Badge>
+                ) : null}
+              </div>
             </div>
           </Link>
           <div className="flex shrink-0 items-center gap-0.5">
@@ -440,12 +509,29 @@ export function StudioShell({ children }: { children: React.ReactNode }) {
             <Menu className="h-5 w-5" />
             <span>Admin Studio</span>
           </button>
-          <Link
-            href={withBasePath(basePath, '/')}
-            className="text-xs font-medium text-primary"
-          >
-            Live Site ↗
-          </Link>
+          <div className="flex items-center gap-3">
+            {isInternalWorkspaceUrl ? (
+              <Link
+                href={workspaceUrl}
+                className="text-xs font-medium text-muted-foreground hover:text-foreground"
+              >
+                Workspaces
+              </Link>
+            ) : (
+              <a
+                href={workspaceUrl}
+                className="text-xs font-medium text-muted-foreground hover:text-foreground"
+              >
+                Workspaces
+              </a>
+            )}
+            <Link
+              href={withBasePath(basePath, '/')}
+              className="text-xs font-medium text-primary"
+            >
+              Live Site ↗
+            </Link>
+          </div>
         </header>
 
         <main className="flex-1 p-6 lg:p-8">

@@ -57,6 +57,14 @@ export class VideoRepository {
       .exec();
   }
 
+  async countByTenant(tenantId: string): Promise<number> {
+    if (!Types.ObjectId.isValid(tenantId)) return 0;
+    return this.videoModel.countDocuments({
+      tenant_id: new Types.ObjectId(tenantId),
+      status: { $ne: VideoProcessingStatus.DELETED },
+    });
+  }
+
   async listByTenant(
     tenantId: string,
     filters: { status?: string; search?: string; limit?: number } = {},

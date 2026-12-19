@@ -3,6 +3,27 @@ export function normalizeHostname(hostHeader: string | null | undefined): string
   return hostHeader.trim().toLowerCase().split(':')[0];
 }
 
+export function getPlatformRootDomain(): string {
+  return (
+    process.env.NEXT_PUBLIC_ROOT_DOMAIN ||
+    process.env.PLATFORM_BASE_DOMAIN ||
+    'openlms.local'
+  )
+    .trim()
+    .toLowerCase();
+}
+
+export function isAppControlHost(
+  hostname: string,
+  rootDomain = 'openlms.local',
+): boolean {
+  const normalizedRoot = rootDomain.trim().toLowerCase().split(':')[0];
+  if (!hostname || !normalizedRoot) return false;
+  return (
+    hostname === `app.${normalizedRoot}` || hostname === 'app.localhost'
+  );
+}
+
 export function isPlatformRootHost(
   hostname: string,
   rootDomain = 'openlms.local',
@@ -20,12 +41,26 @@ export function isPlatformRootHost(
   return false;
 }
 
+const PLATFORM_ROOT_ROUTES = new Set([
+  'login',
+  'onboarding',
+  'workspace',
+  'dashboard',
+  'verify',
+  'api',
+  'robots.txt',
+  'sitemap.xml',
+  'site',
+  'sites',
+]);
+
 export interface TenantRoutingDecision {
   kind: 'next' | 'rewrite';
   pathname?: string;
   tenantHost?: string;
   tenantSlug?: string;
   basePath: string;
+  isAppHost?: boolean;
 }
 
 export function resolveTenantRouting(params: {
@@ -34,48 +69,57 @@ export function resolveTenantRouting(params: {
   rootDomain?: string;
 }): TenantRoutingDecision {
   const { pathname, hostname, rootDomain = 'openlms.local' } = params;
+  const isAppHost = isAppControlHost(hostname, rootDomain);
   const isRootHost = isPlatformRootHost(hostname, rootDomain);
 
-  // Path-based local/preview tenant routing: /site/<slug>/...
-  if (pathname.startsWith('/site/')) {
-    const rest = pathname.slice('/site/'.length);
-    const slashIndex = rest.indexOf('/');
-    const slug = (slashIndex === -1 ? rest : rest.slice(0, slashIndex))
-      .trim()
-      .toLowerCase();
-    const subPath = slashIndex === -1 ? '/' : rest.slice(slashIndex) || '/';
-
-    if (slug) {
-      return {
-        kind: 'rewrite',
-        pathname: `/sites/${slug}${subPath === '/' ? '' : subPath}`,
-        tenantSlug: slug,
-        basePath: `/site/${slug}`,
-      };
-    }
-  }
-
   // API proxy requests inherit tenant host/slug headers
-  if (pathname.startsWith('/api/v1')) {
+  if (pathname.startsWith('/api/v1') || pathname.startsWith('/api/revalidate')) {
     return {
       kind: 'next',
-      tenantHost: isRootHost ? undefined : hostname,
+      tenantHost: isRootHost || isAppHost ? undefined : hostname,
       basePath: '',
+      ...(isAppHost ? { isAppHost: true } : {}),
     };
   }
 
-  if (!isRootHost && !pathname.startsWith('/sites')) {
+  // Custom domains and tenant subdomains rewrite cleanly into app/(home)/[tenant]
+  if (!isRootHost && !isAppHost) {
+    const hostPrefix = `/${hostname}`;
+    if (pathname !== hostPrefix && !pathname.startsWith(`${hostPrefix}/`)) {
+      return {
+        kind: 'rewrite',
+        pathname: `${hostPrefix}${pathname === '/' ? '' : pathname}`,
+        tenantHost: hostname,
+        basePath: '',
+      };
+    }
     return {
-      kind: 'rewrite',
-      pathname: `/sites/${hostname}${pathname === '/' ? '' : pathname}`,
+      kind: 'next',
       tenantHost: hostname,
       basePath: '',
     };
   }
 
+  // Direct path-based tenant routing on root/app hosts: /<slug>/... -> app/(home)/[tenant]/...
+  const trimmed = pathname.replace(/^\/+/, '');
+  const slashIndex = trimmed.indexOf('/');
+  const firstSegment = (slashIndex === -1 ? trimmed : trimmed.slice(0, slashIndex))
+    .trim()
+    .toLowerCase();
+
+  if (!firstSegment || PLATFORM_ROOT_ROUTES.has(firstSegment)) {
+    return {
+      kind: 'next',
+      basePath: '',
+      ...(isAppHost ? { isAppHost: true } : {}),
+    };
+  }
+
   return {
     kind: 'next',
-    basePath: '',
+    tenantSlug: firstSegment,
+    basePath: `/${firstSegment}`,
+    ...(isAppHost ? { isAppHost: true } : {}),
   };
 }
 
@@ -83,15 +127,25 @@ export function extractTenantSubPath(
   decision: TenantRoutingDecision,
   originalPathname: string,
 ): string {
+  if (decision.basePath) {
+    const trimmed = originalPathname.startsWith(decision.basePath)
+      ? originalPathname.slice(decision.basePath.length)
+      : originalPathname;
+    return trimmed || '/';
+  }
+
   const effectivePath =
     decision.kind === 'rewrite' && decision.pathname
       ? decision.pathname
       : originalPathname;
-  if (effectivePath.startsWith('/sites/')) {
-    const rest = effectivePath.slice('/sites/'.length);
-    const slashIdx = rest.indexOf('/');
-    return slashIdx === -1 ? '/' : rest.slice(slashIdx) || '/';
+
+  if (decision.tenantHost) {
+    const hostPrefix = `/${decision.tenantHost}`;
+    if (effectivePath.startsWith(hostPrefix)) {
+      return effectivePath.slice(hostPrefix.length) || '/';
+    }
   }
+
   return originalPathname || '/';
 }
 

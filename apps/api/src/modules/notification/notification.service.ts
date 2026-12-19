@@ -1,23 +1,42 @@
-import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  Logger,
+  Optional,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Types } from 'mongoose';
 import * as nodemailer from 'nodemailer';
 import sharp from 'sharp';
-import { EmailTemplateType, PreviewEmailInput } from '@openlms/types';
+import {
+  EmailTemplateType,
+  PreviewEmailInput,
+  TenantSmtpConfigInput,
+  TenantSmtpConfigSummary,
+} from '@openlms/types';
 import { createDefaultThemeConfig } from '@openlms/theme';
 import { normalizeOriginUrl } from 'src/modules/common/utils/request-origin';
 import { StorageAdapter } from 'src/modules/common/service/Storage/interface/StorageAdapter';
+import { CredentialEncryptionService } from 'src/modules/payment/security/credential-encryption.service';
+import { assertSafeSmtpHost } from 'src/modules/payment/security/ssrf-guard';
+import { TenantRepository } from 'src/modules/tenant/repository/tenant.repository';
 import { ThemeService } from 'src/modules/theme/theme.service';
 import { NotificationRepository } from './repository/notification.repository';
 import { EmailDeliveryStatus } from './schemas/email-log.schema';
 import { buildBrandedTransactionalEmail } from './templates/transactional-email.builder';
 
 const BRAND_LOGO_CID = 'openlms-brand-logo';
+const SMTP_TIMEOUT_MS = 10_000;
 
 @Injectable()
 export class NotificationService {
   private readonly logger = new Logger(NotificationService.name);
   private transporter: nodemailer.Transporter | null = null;
+  private readonly tenantTransporters = new Map<
+    string,
+    { signature: string; transporter: nodemailer.Transporter }
+  >();
 
   constructor(
     private readonly notificationRepository: NotificationRepository,
@@ -26,6 +45,10 @@ export class NotificationService {
     @Optional()
     @Inject(StorageAdapter)
     private readonly storageAdapter?: StorageAdapter,
+    @Optional()
+    private readonly cryptoService?: CredentialEncryptionService,
+    @Optional()
+    private readonly tenantRepository?: TenantRepository,
   ) {
     const smtpHost =
       this.configService?.get<string>('SMTP_HOST') ?? process.env.SMTP_HOST;
@@ -58,6 +81,391 @@ export class NotificationService {
     );
   }
 
+  private getEncryptionService(): CredentialEncryptionService {
+    return (
+      this.cryptoService ?? new CredentialEncryptionService(this.configService)
+    );
+  }
+
+  private sanitizeDisplayName(name: string): string {
+    return String(name || 'Academy')
+      .replace(/[\r\n"<>]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  private evictTenantTransporter(tenantId: string): void {
+    const existing = this.tenantTransporters.get(tenantId);
+    if (existing) {
+      if (typeof (existing.transporter as any).close === 'function') {
+        try {
+          (existing.transporter as any).close();
+        } catch {
+          // ignore close errors
+        }
+      }
+      this.tenantTransporters.delete(tenantId);
+    }
+  }
+
+  private createTenantTransporter(params: {
+    host: string;
+    port: number;
+    secure: boolean;
+    user: string;
+    pass: string;
+  }): nodemailer.Transporter {
+    assertSafeSmtpHost(params.host);
+    return nodemailer.createTransport({
+      host: params.host,
+      port: params.port,
+      secure: params.secure,
+      auth: {
+        user: params.user,
+        pass: params.pass,
+      },
+      connectionTimeout: SMTP_TIMEOUT_MS,
+      greetingTimeout: SMTP_TIMEOUT_MS,
+      socketTimeout: SMTP_TIMEOUT_MS + 5000,
+    });
+  }
+
+  private async resolveSiteOriginForTenant(
+    tenantId: string,
+    explicitOrigin?: string,
+  ): Promise<string> {
+    const normalizedExplicit = normalizeOriginUrl(explicitOrigin);
+    if (normalizedExplicit) {
+      return normalizedExplicit;
+    }
+
+    const fallback = this.defaultSiteOrigin();
+    if (!this.tenantRepository) {
+      return fallback;
+    }
+
+    try {
+      const [tenant, domains] = await Promise.all([
+        this.tenantRepository.findByIdLean(tenantId),
+        this.tenantRepository.findDomainsByTenantLean(tenantId),
+      ]);
+      if (!tenant) {
+        return fallback;
+      }
+
+      const isProd =
+        (this.configService?.get<string>('NODE_ENV') ??
+          process.env.NODE_ENV) === 'production';
+      if (!isProd && (fallback.includes('localhost') || fallback.includes('127.0.0.1'))) {
+        return `${fallback.replace(/\/$/, '')}/${tenant.slug}`;
+      }
+
+      const verifiedPrimary =
+        domains.find((d) => d.is_primary && d.dns_verified !== false) ||
+        domains.find((d) => d.type === 'subdomain') ||
+        domains[0];
+      if (verifiedPrimary?.host) {
+        const host = String(verifiedPrimary.host);
+        const protocol =
+          host.endsWith('.local') || host.includes('localhost')
+            ? 'http'
+            : 'https';
+        return `${protocol}://${host}`;
+      }
+    } catch {
+      // ignore fallback resolution failures
+    }
+
+    return fallback;
+  }
+
+  async getSmtpConfig(tenantId: string): Promise<TenantSmtpConfigSummary> {
+    const [doc, compiled] = await Promise.all([
+      typeof this.notificationRepository.findSmtpConfigByTenant === 'function'
+        ? this.notificationRepository.findSmtpConfigByTenant(tenantId)
+        : Promise.resolve(null),
+      this.themeService.getPublishedTheme(tenantId).catch(() => null),
+    ]);
+
+    const fallbackName =
+      compiled?.theme?.branding?.brandName || 'Learning Academy';
+    const fallbackReplyTo = compiled?.theme?.emailTheme?.replyToEmail;
+
+    if (!doc) {
+      return {
+        configured: false,
+        enabled: false,
+        smtpHost: '',
+        smtpPort: 587,
+        smtpSecure: false,
+        smtpUsername: '',
+        hasPassword: false,
+        fromName: fallbackName,
+        fromEmail: '',
+        ...(fallbackReplyTo ? { replyToEmail: fallbackReplyTo } : {}),
+        platformFallbackActive: Boolean(this.transporter),
+      };
+    }
+
+    let passwordPreview: string | undefined;
+    if (doc.smtp_password_encrypted) {
+      try {
+        const decrypted = this.getEncryptionService().decryptString(
+          String(doc.smtp_password_encrypted),
+        );
+        passwordPreview =
+          this.getEncryptionService().maskSecretValue(decrypted);
+      } catch {
+        passwordPreview = '••••';
+      }
+    }
+
+    return {
+      configured: true,
+      enabled: Boolean(doc.enabled),
+      smtpHost: String(doc.smtp_host || ''),
+      smtpPort: Number(doc.smtp_port || 587),
+      smtpSecure: Boolean(doc.smtp_secure),
+      smtpUsername: String(doc.smtp_username || ''),
+      hasPassword: Boolean(doc.smtp_password_encrypted),
+      ...(passwordPreview ? { passwordPreview } : {}),
+      fromName: String(doc.from_name || fallbackName),
+      fromEmail: String(doc.from_email || ''),
+      ...(doc.reply_to_email
+        ? { replyToEmail: String(doc.reply_to_email) }
+        : {}),
+      ...(doc.last_verified_at
+        ? { lastVerifiedAt: new Date(doc.last_verified_at).toISOString() }
+        : {}),
+      ...(doc.last_test_status
+        ? {
+            lastTestStatus: doc.last_test_status as 'verified' | 'failed',
+          }
+        : {}),
+      ...(doc.last_test_error
+        ? { lastTestError: String(doc.last_test_error) }
+        : {}),
+      platformFallbackActive: !doc.enabled && Boolean(this.transporter),
+    };
+  }
+
+  async upsertSmtpConfig(
+    tenantId: string,
+    input: TenantSmtpConfigInput,
+  ): Promise<TenantSmtpConfigSummary> {
+    const safeHost = assertSafeSmtpHost(input.smtpHost);
+    const existing =
+      typeof this.notificationRepository.findSmtpConfigByTenant === 'function'
+        ? await this.notificationRepository.findSmtpConfigByTenant(tenantId)
+        : null;
+
+    const encryption = this.getEncryptionService();
+    const rawPassword = input.smtpPassword?.trim();
+    let encryptedPassword = existing?.smtp_password_encrypted as
+      | string
+      | undefined;
+
+    if (rawPassword && !encryption.isMaskedValue(rawPassword)) {
+      encryptedPassword = encryption.encryptString(rawPassword);
+    }
+
+    if (!encryptedPassword) {
+      throw new BadRequestException(
+        'SMTP password or API key is required when configuring custom SMTP',
+      );
+    }
+
+    await this.notificationRepository.upsertSmtpConfig(tenantId, {
+      enabled: Boolean(input.enabled),
+      smtp_host: safeHost,
+      smtp_port: Number(input.smtpPort || 587),
+      smtp_secure: Boolean(input.smtpSecure),
+      smtp_username: input.smtpUsername.trim(),
+      smtp_password_encrypted: encryptedPassword,
+      from_name: this.sanitizeDisplayName(input.fromName),
+      from_email: input.fromEmail.trim().toLowerCase(),
+      reply_to_email: input.replyToEmail?.trim()
+        ? input.replyToEmail.trim().toLowerCase()
+        : undefined,
+    });
+
+    this.evictTenantTransporter(tenantId);
+    return this.getSmtpConfig(tenantId);
+  }
+
+  async deleteSmtpConfig(tenantId: string): Promise<{ deleted: true }> {
+    await this.notificationRepository.deleteSmtpConfig(tenantId);
+    this.evictTenantTransporter(tenantId);
+    return { deleted: true };
+  }
+
+  private async resolveTenantMailTransport(tenantId: string): Promise<{
+    transporter: nodemailer.Transporter;
+    fromEmail: string;
+    fromName?: string;
+    replyToEmail?: string;
+  } | null> {
+    if (typeof this.notificationRepository.findSmtpConfigByTenant !== 'function') {
+      return null;
+    }
+
+    const doc = await this.notificationRepository.findSmtpConfigByTenant(tenantId);
+    if (
+      !doc ||
+      !doc.enabled ||
+      !doc.smtp_host ||
+      !doc.smtp_username ||
+      !doc.smtp_password_encrypted ||
+      !doc.from_email
+    ) {
+      return null;
+    }
+
+    const host = assertSafeSmtpHost(String(doc.smtp_host));
+    const port = Number(doc.smtp_port || 587);
+    const secure = Boolean(doc.smtp_secure);
+    const user = String(doc.smtp_username);
+    const encryptedPass = String(doc.smtp_password_encrypted);
+    const signature = `${host}:${port}:${secure}:${user}:${encryptedPass}`;
+
+    const cached = this.tenantTransporters.get(tenantId);
+    if (cached && cached.signature === signature) {
+      return {
+        transporter: cached.transporter,
+        fromEmail: String(doc.from_email),
+        fromName: doc.from_name ? String(doc.from_name) : undefined,
+        replyToEmail: doc.reply_to_email
+          ? String(doc.reply_to_email)
+          : undefined,
+      };
+    }
+
+    const decryptedPass = this.getEncryptionService().decryptString(encryptedPass);
+    const transporter = this.createTenantTransporter({
+      host,
+      port,
+      secure,
+      user,
+      pass: decryptedPass,
+    });
+    this.evictTenantTransporter(tenantId);
+    this.tenantTransporters.set(tenantId, { signature, transporter });
+
+    return {
+      transporter,
+      fromEmail: String(doc.from_email),
+      fromName: doc.from_name ? String(doc.from_name) : undefined,
+      replyToEmail: doc.reply_to_email ? String(doc.reply_to_email) : undefined,
+    };
+  }
+
+  async verifySmtpConfig(
+    tenantId: string,
+    toEmail?: string,
+    siteOrigin?: string,
+  ): Promise<{
+    verified: boolean;
+    message: string;
+    testEmailSent?: boolean;
+  }> {
+    const doc =
+      typeof this.notificationRepository.findSmtpConfigByTenant === 'function'
+        ? await this.notificationRepository.findSmtpConfigByTenant(tenantId)
+        : null;
+    if (!doc || !doc.smtp_host || !doc.smtp_password_encrypted) {
+      throw new BadRequestException(
+        'Save custom SMTP settings before running verification',
+      );
+    }
+
+    const host = assertSafeSmtpHost(String(doc.smtp_host));
+    const port = Number(doc.smtp_port || 587);
+    const secure = Boolean(doc.smtp_secure);
+    const user = String(doc.smtp_username);
+    const pass = this.getEncryptionService().decryptString(
+      String(doc.smtp_password_encrypted),
+    );
+    const transporter = this.createTenantTransporter({
+      host,
+      port,
+      secure,
+      user,
+      pass,
+    });
+
+    try {
+      await transporter.verify();
+      await this.notificationRepository.updateSmtpVerification(
+        tenantId,
+        'verified',
+      );
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'SMTP handshake verification failed';
+      await this.notificationRepository.updateSmtpVerification(
+        tenantId,
+        'failed',
+        msg,
+      );
+      if (typeof (transporter as any).close === 'function') {
+        try {
+          (transporter as any).close();
+        } catch {
+          // ignore
+        }
+      }
+      throw new BadRequestException(`SMTP verification failed: ${msg}`);
+    }
+
+    let testEmailSent = false;
+    if (toEmail?.trim()) {
+      const compiled = await this.themeService.getPublishedTheme(tenantId);
+      const resolvedOrigin = await this.resolveSiteOriginForTenant(
+        tenantId,
+        siteOrigin,
+      );
+      const rendered = buildBrandedTransactionalEmail({
+        type: EmailTemplateType.WELCOME,
+        theme: compiled.theme,
+        copy: compiled.copy,
+        recipientName: 'Academy Admin',
+        siteOrigin: resolvedOrigin,
+      });
+
+      const fromDisplay = this.sanitizeDisplayName(
+        String(doc.from_name || compiled.theme.branding.brandName),
+      );
+      await transporter.sendMail({
+        from: `${fromDisplay} <${String(doc.from_email)}>`,
+        to: toEmail.trim(),
+        replyTo:
+          (doc.reply_to_email ? String(doc.reply_to_email) : undefined) ||
+          compiled.theme.emailTheme?.replyToEmail ||
+          String(doc.from_email),
+        subject: `[${fromDisplay}] White-Label SMTP Test`,
+        text: rendered.text,
+        html: rendered.html,
+      });
+      testEmailSent = true;
+    }
+
+    if (typeof (transporter as any).close === 'function') {
+      try {
+        (transporter as any).close();
+      } catch {
+        // ignore
+      }
+    }
+
+    return {
+      verified: true,
+      message: testEmailSent
+        ? `SMTP verified and white-label test email sent to ${toEmail!.trim()}.`
+        : 'SMTP connection and credentials verified.',
+      testEmailSent,
+    };
+  }
+
   private sanitizePreviewHtml(type: EmailTemplateType, html: string): string {
     if (type !== EmailTemplateType.PASSWORD_RESET) {
       return html;
@@ -70,7 +478,10 @@ export class NotificationService {
     input: PreviewEmailInput,
     siteOrigin?: string,
   ) {
-    const compiled = await this.themeService.getPublishedTheme(tenantId);
+    const [compiled, resolvedOrigin] = await Promise.all([
+      this.themeService.getPublishedTheme(tenantId),
+      this.resolveSiteOriginForTenant(tenantId, siteOrigin),
+    ]);
     return buildBrandedTransactionalEmail({
       type: input.type,
       theme: compiled.theme,
@@ -79,7 +490,7 @@ export class NotificationService {
       courseTitle: input.courseTitle,
       amountLabel: input.amountLabel,
       credentialId: input.credentialId,
-      siteOrigin: siteOrigin || this.defaultSiteOrigin(),
+      siteOrigin: resolvedOrigin,
     });
   }
 
@@ -174,7 +585,11 @@ export class NotificationService {
       resetUrl?: string;
     },
   ) {
-    const compiled = await this.themeService.getPublishedTheme(tenantId);
+    const [compiled, resolvedOrigin, tenantTransport] = await Promise.all([
+      this.themeService.getPublishedTheme(tenantId),
+      this.resolveSiteOriginForTenant(tenantId, input.siteOrigin),
+      this.resolveTenantMailTransport(tenantId),
+    ]);
     const buildEmail = (logoSrcOverride?: string) =>
       buildBrandedTransactionalEmail({
         type: input.type,
@@ -186,20 +601,35 @@ export class NotificationService {
         amountLabel: input.amountLabel,
         credentialId: input.credentialId,
         resetUrl: input.resetUrl,
-        siteOrigin: input.siteOrigin || this.defaultSiteOrigin(),
+        siteOrigin: resolvedOrigin,
         logoSrcOverride,
       });
     const rendered = buildEmail();
 
-    const fromAddress =
+    const platformFromAddress =
       this.configService?.get<string>('SMTP_FROM') ??
       process.env.SMTP_FROM ??
       'noreply@openlms.local';
     const previewHtml = this.sanitizePreviewHtml(input.type, rendered.html);
 
-    if (!this.transporter) {
+    const activeTransporter = tenantTransport?.transporter || this.transporter;
+    const fromEmail = tenantTransport?.fromEmail || platformFromAddress;
+    const fromDisplayName = this.sanitizeDisplayName(
+      tenantTransport?.fromName || compiled.theme.branding.brandName,
+    );
+    const replyTo =
+      tenantTransport?.replyToEmail ||
+      compiled.theme.emailTheme?.replyToEmail ||
+      (tenantTransport ? tenantTransport.fromEmail : undefined);
+    const transportMode = tenantTransport
+      ? 'tenant_smtp'
+      : activeTransporter
+        ? 'platform_smtp'
+        : 'simulated';
+
+    if (!activeTransporter) {
       this.logger.log(
-        `SMTP_HOST not set — recorded simulated "${input.type}" email to ${toEmail}`,
+        `SMTP not configured — recorded simulated "${input.type}" email to ${toEmail}`,
       );
       return this.notificationRepository.createLog({
         tenant_id: new Types.ObjectId(tenantId),
@@ -208,7 +638,10 @@ export class NotificationService {
         subject: rendered.subject,
         status: EmailDeliveryStatus.SIMULATED,
         preview_html: previewHtml,
-        metadata: { credentialId: input.credentialId },
+        metadata: {
+          credentialId: input.credentialId,
+          transport: transportMode,
+        },
       });
     }
 
@@ -220,10 +653,10 @@ export class NotificationService {
         ? buildEmail(`cid:${BRAND_LOGO_CID}`)
         : rendered;
 
-      const info = await this.transporter.sendMail({
-        from: `${compiled.theme.branding.brandName} <${fromAddress}>`,
+      const info = await activeTransporter.sendMail({
+        from: `${fromDisplayName} <${fromEmail}>`,
         to: toEmail,
-        replyTo: compiled.theme.emailTheme?.replyToEmail,
+        ...(replyTo ? { replyTo } : {}),
         subject: outgoing.subject,
         text: outgoing.text,
         html: outgoing.html,
@@ -238,7 +671,11 @@ export class NotificationService {
         status: EmailDeliveryStatus.SENT,
         message_id: info.messageId,
         preview_html: previewHtml,
-        metadata: { credentialId: input.credentialId },
+        metadata: {
+          credentialId: input.credentialId,
+          transport: transportMode,
+          fromEmail,
+        },
       });
     } catch (err) {
       const message =
@@ -252,6 +689,11 @@ export class NotificationService {
         status: EmailDeliveryStatus.FAILED,
         error_message: message,
         preview_html: previewHtml,
+        metadata: {
+          credentialId: input.credentialId,
+          transport: transportMode,
+          fromEmail,
+        },
       });
     }
   }

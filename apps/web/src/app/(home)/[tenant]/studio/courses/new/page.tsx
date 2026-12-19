@@ -30,6 +30,7 @@ import {
   buildTenantClientHeaders,
   withBasePath,
 } from '@/lib/client/tenant-client';
+import { useTenantUsage } from '@/lib/client/tenant-usage';
 
 const SUGGESTED_CATEGORIES = [
   'Management & Leadership',
@@ -44,6 +45,7 @@ export default function StudioCreateCoursePage() {
   const router = useRouter();
   const { tenant, basePath } = useTenantContext();
   const { t } = useTenantCopy();
+  const { courseLimitReached } = useTenantUsage(tenant.slug);
 
   const [title, setTitle] = useState('');
   const [subtitle, setSubtitle] = useState('');
@@ -289,7 +291,15 @@ export default function StudioCreateCoursePage() {
                 Cancel
               </Link>
             </Button>
-            <Button type="submit" disabled={saving}>
+            <Button
+              type="submit"
+              disabled={saving || courseLimitReached}
+              title={
+                courseLimitReached
+                  ? 'Course limit reached on your current plan.'
+                  : undefined
+              }
+            >
               <Plus className="h-4 w-4" />
               {saving ? 'Creating...' : 'Create & Build Curriculum'}
             </Button>

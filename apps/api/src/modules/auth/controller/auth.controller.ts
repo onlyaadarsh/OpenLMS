@@ -58,6 +58,17 @@ export class AuthController {
     private readonly logger: Logger,
   ) {}
 
+  private getAuthCookieOptions(maxAge = 24 * 60 * 60 * 1000) {
+    const domain = (process.env.AUTH_COOKIE_DOMAIN || '').trim();
+    return {
+      httpOnly: true,
+      sameSite: 'lax' as const,
+      secure: process.env.NODE_ENV === 'production',
+      maxAge,
+      ...(domain ? { domain } : {}),
+    };
+  }
+
   @Post('/register')
   async register(
     @Body(new ZodValidationPipe(RegisterSchema))
@@ -69,12 +80,7 @@ export class AuthController {
       payload,
       this.extractTrustedHostHeader(req),
     );
-    res.cookie('access_token', result.access_token, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: process.env.NODE_ENV === 'production',
-      maxAge: 24 * 60 * 60 * 1000,
-    });
+    res.cookie('access_token', result.access_token, this.getAuthCookieOptions());
     return result;
   }
 
@@ -84,12 +90,7 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const result = await this.authService.login(payload.email, payload.password);
-    res.cookie('access_token', result.access_token, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: process.env.NODE_ENV === 'production',
-      maxAge: 24 * 60 * 60 * 1000,
-    });
+    res.cookie('access_token', result.access_token, this.getAuthCookieOptions());
     return result;
   }
 
@@ -216,12 +217,7 @@ export class AuthController {
 
         const token = await this.authService.signedPayload(req.user);
 
-        res.cookie('access_token', token, {
-          httpOnly: true,
-          maxAge: 24 * 60 * 60 * 1000,
-          sameSite: 'lax',
-          secure: process.env.NODE_ENV === 'production',
-        });
+        res.cookie('access_token', token, this.getAuthCookieOptions());
 
         return res.redirect(redirectURI ?? '/api/v1');
       }
@@ -233,12 +229,18 @@ export class AuthController {
 
   @Get('logout')
   logout(@Res() res: Response) {
-    res.clearCookie('access_token');
+    const domain = (process.env.AUTH_COOKIE_DOMAIN || '').trim();
+    res.clearCookie('access_token', domain ? { domain } : undefined);
     return res.json({
       success: true,
       error: false,
       message: 'Logout Success',
     });
+  }
+
+  @Post('logout')
+  logoutPost(@Res() res: Response) {
+    return this.logout(res);
   }
 
   @UseGuards(LocalAdminAuthGuard)

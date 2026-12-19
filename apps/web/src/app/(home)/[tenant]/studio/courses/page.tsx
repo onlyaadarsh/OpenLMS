@@ -2,10 +2,27 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ExternalLink, EyeOff, Globe, Pencil, Plus, Search } from 'lucide-react';
+import {
+  ExternalLink,
+  EyeOff,
+  Globe,
+  Lock,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+} from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { StudioPageSkeleton } from '@/components/studio/StudioPageSkeleton';
 import { useTenantContext, useTenantCopy } from '@/components/tenant/TenantContext';
@@ -14,6 +31,7 @@ import {
   revalidateTenantStorefront,
   withBasePath,
 } from '@/lib/client/tenant-client';
+import { useTenantUsage } from '@/lib/client/tenant-usage';
 
 interface ManagedCourse {
   _id: string;
@@ -31,10 +49,13 @@ interface ManagedCourse {
 export default function StudioCoursesListPage() {
   const { tenant, basePath } = useTenantContext();
   const { t } = useTenantCopy();
+  const { courseLimitReached, refreshUsage } = useTenantUsage(tenant.slug);
   const [courses, setCourses] = useState<ManagedCourse[]>([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ManagedCourse | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const loadCourses = useCallback(async () => {
     setLoading(true);
@@ -82,6 +103,29 @@ export default function StudioCoursesListPage() {
     }
   };
 
+  const handleConfirmSoftDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/v1/courses/${deleteTarget._id}`, {
+        method: 'DELETE',
+        credentials: 'include',
+        headers: buildTenantClientHeaders(tenant.slug),
+      });
+      if (res.ok) {
+        const deletedTitle = deleteTarget.title;
+        setDeleteTarget(null);
+        await revalidateTenantStorefront(tenant.slug, tenant.host);
+        setMessage(
+          `Moved "${deletedTitle}" to Trash. Restore or permanently delete it from Studio Settings.`,
+        );
+        await Promise.all([loadCourses(), refreshUsage()]);
+      }
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   const filtered = courses.filter(
     (c) =>
       c.title.toLowerCase().includes(search.toLowerCase()) ||
@@ -104,11 +148,21 @@ export default function StudioCoursesListPage() {
           </p>
         </div>
 
-        <Button asChild>
-          <Link href={withBasePath(basePath, '/studio/courses/new')}>
-            <Plus className="h-4 w-4" /> Create {t('course.singular', 'Course')}
-          </Link>
-        </Button>
+        {courseLimitReached ? (
+          <Button
+            type="button"
+            disabled
+            title="Course limit reached for your current plan. Upgrade to create more courses."
+          >
+            <Lock className="h-4 w-4" /> Create {t('course.singular', 'Course')}
+          </Button>
+        ) : (
+          <Button asChild>
+            <Link href={withBasePath(basePath, '/studio/courses/new')}>
+              <Plus className="h-4 w-4" /> Create {t('course.singular', 'Course')}
+            </Link>
+          </Button>
+        )}
       </div>
 
       {message ? (
@@ -233,6 +287,17 @@ export default function StudioCoursesListPage() {
                               </Button>
                             </>
                           )}
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => setDeleteTarget(course)}
+                            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                            aria-label={`Delete ${course.title}`}
+                            title="Move to Trash"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
                         </div>
                       </td>
                     </tr>
@@ -243,6 +308,49 @@ export default function StudioCoursesListPage() {
           )}
         </CardContent>
       </Card>
+
+      <Dialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open && !deleting) setDeleteTarget(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Move program to Trash?</DialogTitle>
+            <DialogDescription>
+              <strong className="text-foreground">{deleteTarget?.title}</strong>{' '}
+              will be hidden from the catalog and moved to Trash. You can restore
+              it or permanently delete it anytime from{' '}
+              <Link
+                href={withBasePath(basePath, '/studio/settings#trash')}
+                className="font-medium text-primary hover:underline"
+              >
+                Studio Settings
+              </Link>
+              .
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={deleting}
+              onClick={() => setDeleteTarget(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={deleting}
+              onClick={() => void handleConfirmSoftDelete()}
+            >
+              {deleting ? 'Moving to Trash...' : 'Move to Trash'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

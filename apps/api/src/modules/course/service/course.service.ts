@@ -1,5 +1,7 @@
 import {
+  BadRequestException,
   ConflictException,
+  ForbiddenException,
   forwardRef,
   Inject,
   Injectable,
@@ -12,10 +14,13 @@ import {
   CreateCourseInput,
   CreateLessonInput,
   CreateModuleInput,
+  getPlanEntitlements,
   UpdateCourseInput,
 } from '@openlms/types';
 import { AiIndexerService } from 'src/modules/ai/service/ai-indexer.service';
 import { CacheService } from 'src/modules/cache/cache.service';
+import { PlanCatalogService } from 'src/modules/platform-plans/plan-catalog.service';
+import { TenantRepository } from 'src/modules/tenant/repository/tenant.repository';
 import { CourseRepository } from '../repository/course.repository';
 
 export interface CatalogQueryFilters {
@@ -42,6 +47,10 @@ export class CourseService {
     @Optional()
     @Inject(forwardRef(() => AiIndexerService))
     private readonly aiIndexerService?: AiIndexerService,
+    @Optional()
+    private readonly tenantRepository?: TenantRepository,
+    @Optional()
+    private readonly planCatalogService?: PlanCatalogService,
   ) {}
 
   private slugify(text: string): string {
@@ -87,11 +96,45 @@ export class CourseService {
     return `${base}-${Date.now().toString(36)}`;
   }
 
+  private async assertCourseCreateCapacity(tenantId: string): Promise<void> {
+    const rawFlag = process.env.SAAS_PLANS_ENABLED;
+    const saasPlansEnabled =
+      rawFlag !== undefined && rawFlag !== ''
+        ? rawFlag.toLowerCase() === 'true'
+        : process.env.NODE_ENV === 'test';
+
+    if (
+      saasPlansEnabled &&
+      this.tenantRepository &&
+      typeof this.courseRepository.countByTenant === 'function'
+    ) {
+      const tenant = await this.tenantRepository.findByIdLean(tenantId);
+      const entitlements = this.planCatalogService
+        ? await this.planCatalogService.getPlanEntitlements(tenant?.plan)
+        : getPlanEntitlements(tenant?.plan);
+      if (entitlements.maxCourses !== null) {
+        const currentCount = await this.courseRepository.countByTenant(tenantId);
+        if (currentCount >= entitlements.maxCourses) {
+          throw new ForbiddenException({
+            message: `Course limit reached (${currentCount}/${entitlements.maxCourses}) on the ${entitlements.label} plan. Upgrade your plan to create more courses.`,
+            code: 'PLAN_LIMIT_REACHED',
+            limitType: 'courses',
+            plan: entitlements.plan,
+            currentCount,
+            maxAllowed: entitlements.maxCourses,
+          });
+        }
+      }
+    }
+  }
+
   async createCourse(
     tenantId: string,
     instructorId: string,
     input: CreateCourseInput,
   ) {
+    await this.assertCourseCreateCapacity(tenantId);
+
     const slug = input.slug
       ? input.slug
       : await this.resolveUniqueSlug(tenantId, input.title);
@@ -203,6 +246,83 @@ export class CourseService {
 
   async listManagedCourses(tenantId: string) {
     return this.courseRepository.findManagedCourses(tenantId);
+  }
+
+  async listTrashedCourses(tenantId: string) {
+    return this.courseRepository.findDeletedCourses(tenantId);
+  }
+
+  async softDeleteCourse(tenantId: string, courseId: string) {
+    const deleted = await this.courseRepository.softDeleteCourse(
+      tenantId,
+      courseId,
+    );
+    if (!deleted) {
+      throw new NotFoundException('Course not found');
+    }
+    await this.invalidateTenantCourseCaches(tenantId, deleted.slug);
+    return {
+      deleted: true,
+      softDeleted: true,
+      courseId: String(deleted._id),
+      deletedAt: deleted.deleted_at,
+    };
+  }
+
+  async restoreCourse(tenantId: string, courseId: string) {
+    const existing = await this.courseRepository.findByIdLean(
+      tenantId,
+      courseId,
+      true,
+    );
+    if (!existing) {
+      throw new NotFoundException('Course not found');
+    }
+    if (!existing.deleted_at) {
+      throw new BadRequestException('Course is not in Trash');
+    }
+
+    await this.assertCourseCreateCapacity(tenantId);
+
+    const restored = await this.courseRepository.restoreCourse(
+      tenantId,
+      courseId,
+    );
+    if (!restored) {
+      throw new NotFoundException('Course not found in Trash');
+    }
+    await this.invalidateTenantCourseCaches(tenantId, restored.slug);
+    return restored;
+  }
+
+  async permanentlyDeleteCourse(tenantId: string, courseId: string) {
+    const existing = await this.courseRepository.findByIdLean(
+      tenantId,
+      courseId,
+      true,
+    );
+    if (!existing) {
+      throw new NotFoundException('Course not found');
+    }
+    if (!existing.deleted_at) {
+      throw new BadRequestException(
+        'Move this program to Trash before permanently deleting it',
+      );
+    }
+
+    const removed = await this.courseRepository.hardDeleteCourse(
+      tenantId,
+      courseId,
+    );
+    if (!removed) {
+      throw new NotFoundException('Course not found');
+    }
+    await this.invalidateTenantCourseCaches(tenantId, String(removed.slug));
+    return {
+      deleted: true,
+      permanent: true,
+      courseId,
+    };
   }
 
   async getManagedCourseById(

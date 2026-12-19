@@ -100,7 +100,7 @@ export function resolveCheckoutOrigins(params: {
 }
 
 /**
- * Resolves the browser-facing workspace base URL (`https://custom.domain` or `http://localhost:3000/site/<slug>`)
+ * Resolves the browser-facing workspace base URL (`https://custom.domain` or `http://localhost:3000/<slug>`)
  * for transactional email CTAs and certificate verification links.
  */
 export function resolveTenantSiteOrigin(params: {
@@ -134,7 +134,7 @@ export function resolveTenantSiteOrigin(params: {
   }
 
   return tenantSlug
-    ? `${baseOrigin}/site/${encodeURIComponent(tenantSlug)}`
+    ? `${baseOrigin}/${encodeURIComponent(tenantSlug)}`
     : baseOrigin;
 }
 
@@ -160,6 +160,8 @@ export function createCorsOriginValidator(params: {
   if (params.nodeEnv !== 'production') {
     staticOrigins.add('http://localhost:3000');
     staticOrigins.add('http://127.0.0.1:3000');
+    staticOrigins.add('http://localhost:3001');
+    staticOrigins.add('http://127.0.0.1:3001');
   }
 
   const normalizedBaseDomain = (params.baseDomain || 'openlms.local')

@@ -26,6 +26,8 @@ import { NotificationModule } from './modules/notification/notification.module';
 import { CertificateModule } from './modules/certificate/certificate.module';
 import { AiModule } from './modules/ai/ai.module';
 import { IntegrationModule } from './modules/integration/integration.module';
+import { PlatformPlansModule } from './modules/platform-plans/platform-plans.module';
+import { PlatformBillingModule } from './modules/platform-billing/platform-billing.module';
 import { VideoModule } from './modules/video/video.module';
 
 @Module({
@@ -48,6 +50,7 @@ import { VideoModule } from './modules/video/video.module';
     CacheModule,
     RequestContextModule,
     DatabaseModule,
+    PlatformPlansModule,
     StorageModule,
     MembershipModule,
     ThemeModule,
@@ -61,6 +64,7 @@ import { VideoModule } from './modules/video/video.module';
     AiModule,
     IntegrationModule,
     VideoModule,
+    PlatformBillingModule,
     ProjectModule,
     PaymentModule,
     CreatorModule,

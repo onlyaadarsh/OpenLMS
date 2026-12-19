@@ -3,14 +3,17 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
+  AlertTriangle,
   ArrowRight,
   Award,
   CheckCircle2,
   CreditCard,
   Globe,
   Mail,
+  RotateCcw,
   Save,
   ShieldCheck,
+  Trash2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -21,6 +24,14 @@ import {
   CardTitle,
 } from '@/components/ui/card';
 import { CurrencySelect } from '@/components/ui/currency-select';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { StudioPageSkeleton } from '@/components/studio/StudioPageSkeleton';
@@ -28,8 +39,19 @@ import { UserProfileEditor } from '@/components/profile/UserProfileEditor';
 import { useTenantContext } from '@/components/tenant/TenantContext';
 import {
   buildTenantClientHeaders,
+  extractApiErrorMessage,
+  revalidateTenantStorefront,
   withBasePath,
 } from '@/lib/client/tenant-client';
+
+interface TrashedProgram {
+  _id: string;
+  title: string;
+  slug: string;
+  category?: string;
+  total_lessons?: number;
+  deleted_at?: string;
+}
 
 export default function StudioSettingsPage() {
   const { tenant, basePath } = useTenantContext();
@@ -46,6 +68,28 @@ export default function StudioSettingsPage() {
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const [trashedPrograms, setTrashedPrograms] = useState<TrashedProgram[]>([]);
+  const [trashBusyId, setTrashBusyId] = useState<string | null>(null);
+  const [trashNotice, setTrashNotice] = useState<string | null>(null);
+  const [trashError, setTrashError] = useState<string | null>(null);
+  const [purgeTarget, setPurgeTarget] = useState<TrashedProgram | null>(null);
+
+  const loadTrash = useCallback(async () => {
+    try {
+      const res = await fetch('/api/v1/courses/manage/trash', {
+        credentials: 'include',
+        headers: buildTenantClientHeaders(tenant.slug),
+        cache: 'no-store',
+      });
+      if (res.ok) {
+        const data = await res.json().catch(() => []);
+        if (Array.isArray(data)) setTrashedPrograms(data);
+      }
+    } catch {
+      // ignore transient trash load failures
+    }
+  }, [tenant.slug]);
 
   const loadTenantDetails = useCallback(async () => {
     try {
@@ -69,8 +113,65 @@ export default function StudioSettingsPage() {
   }, [tenant.slug]);
 
   useEffect(() => {
-    loadTenantDetails();
-  }, [loadTenantDetails]);
+    void loadTenantDetails();
+    void loadTrash();
+  }, [loadTenantDetails, loadTrash]);
+
+  const handleRestoreProgram = async (program: TrashedProgram) => {
+    setTrashBusyId(program._id);
+    setTrashNotice(null);
+    setTrashError(null);
+    try {
+      const res = await fetch(`/api/v1/courses/${program._id}/restore`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: buildTenantClientHeaders(tenant.slug),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setTrashError(
+          extractApiErrorMessage(data, 'Unable to restore program.'),
+        );
+        return;
+      }
+      await revalidateTenantStorefront(tenant.slug, tenant.host);
+      setTrashNotice(`Restored "${program.title}" as a private draft.`);
+      await loadTrash();
+    } finally {
+      setTrashBusyId(null);
+    }
+  };
+
+  const handleConfirmPermanentDelete = async () => {
+    if (!purgeTarget) return;
+    setTrashBusyId(purgeTarget._id);
+    setTrashNotice(null);
+    setTrashError(null);
+    try {
+      const res = await fetch(
+        `/api/v1/courses/${purgeTarget._id}/permanent`,
+        {
+          method: 'DELETE',
+          credentials: 'include',
+          headers: buildTenantClientHeaders(tenant.slug),
+        },
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setTrashError(
+          extractApiErrorMessage(data, 'Unable to permanently delete program.'),
+        );
+        return;
+      }
+      const deletedTitle = purgeTarget.title;
+      setPurgeTarget(null);
+      await revalidateTenantStorefront(tenant.slug, tenant.host);
+      setTrashNotice(`Permanently deleted "${deletedTitle}".`);
+      await loadTrash();
+    } finally {
+      setTrashBusyId(null);
+    }
+  };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -268,6 +369,140 @@ export default function StudioSettingsPage() {
           </CardHeader>
         </Card>
       </div>
+
+      {/* Deleted Programs (Trash) Section */}
+      <Card id="trash">
+        <CardHeader>
+          <div className="flex items-center gap-2">
+            <Trash2 className="h-5 w-5 text-destructive" />
+            <CardTitle className="text-base">
+              Deleted Programs (Trash)
+            </CardTitle>
+          </div>
+          <CardDescription>
+            Soft-deleted programs are hidden from learners. Restore a program to
+            draft status or permanently delete it and all its modules and lessons.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {trashNotice ? (
+            <p className="flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
+              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+              {trashNotice}
+            </p>
+          ) : null}
+
+          {trashError ? (
+            <p
+              className="flex items-center gap-1.5 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+              role="alert"
+            >
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+              {trashError}
+            </p>
+          ) : null}
+
+          {trashedPrograms.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+              Trash is empty. Deleted programs will appear here for recovery or
+              permanent removal.
+            </div>
+          ) : (
+            <div className="divide-y divide-border rounded-lg border border-border">
+              {trashedPrograms.map((program) => {
+                const isBusy = trashBusyId === program._id;
+                return (
+                  <div
+                    key={program._id}
+                    className="flex flex-wrap items-center justify-between gap-3 p-4"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="truncate font-medium text-foreground">
+                        {program.title}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        <span className="font-mono">/{program.slug}</span>
+                        {program.category ? ` · ${program.category}` : ''}
+                        {typeof program.total_lessons === 'number'
+                          ? ` · ${program.total_lessons} lessons`
+                          : ''}
+                        {program.deleted_at
+                          ? ` · Deleted ${new Date(program.deleted_at).toLocaleDateString()}`
+                          : ''}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={isBusy}
+                        onClick={() => void handleRestoreProgram(program)}
+                      >
+                        <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+                        Restore
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="destructive"
+                        disabled={isBusy}
+                        onClick={() => setPurgeTarget(program)}
+                      >
+                        <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+                        Delete Permanently
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Dialog
+        open={Boolean(purgeTarget)}
+        onOpenChange={(open) => {
+          if (!open && !trashBusyId) setPurgeTarget(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-destructive">
+              <AlertTriangle className="h-5 w-5" />
+              Delete program permanently?
+            </DialogTitle>
+            <DialogDescription>
+              This action cannot be undone.{' '}
+              <strong className="text-foreground">{purgeTarget?.title}</strong>,
+              including all of its modules and lessons, will be permanently erased
+              from your workspace.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={Boolean(trashBusyId)}
+              onClick={() => setPurgeTarget(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={Boolean(trashBusyId)}
+              onClick={() => void handleConfirmPermanentDelete()}
+            >
+              {trashBusyId === purgeTarget?._id
+                ? 'Deleting...'
+                : 'Delete Permanently'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

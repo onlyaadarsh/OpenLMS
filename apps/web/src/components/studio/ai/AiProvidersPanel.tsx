@@ -4,9 +4,12 @@ import React, { useState } from 'react';
 import {
   Activity,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   FlaskConical,
   KeyRound,
   Save,
+  SlidersHorizontal,
   Trash2,
   XCircle,
 } from 'lucide-react';
@@ -33,6 +36,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from '@/components/ui/sheet';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { buildTenantClientHeaders } from '@/lib/client/tenant-client';
 
@@ -71,6 +83,12 @@ export function AiProvidersPanel({
   descriptors,
   providers,
   logs,
+  logsPage,
+  logsPageSize,
+  logsTotal,
+  logsTotalPages,
+  loadingLogs,
+  onChangeLogsPage,
   saving,
   onToggleEnabled,
   onChangeActiveProvider,
@@ -88,6 +106,12 @@ export function AiProvidersPanel({
   descriptors: AiProviderDescriptor[];
   providers: Record<string, AiProviderFormEntry>;
   logs: AiUsageLogItem[];
+  logsPage: number;
+  logsPageSize: number;
+  logsTotal: number;
+  logsTotalPages: number;
+  loadingLogs: boolean;
+  onChangeLogsPage: (page: number) => void;
   saving: boolean;
   onToggleEnabled: (next: boolean) => void;
   onChangeActiveProvider: (next: AiProviderId) => void;
@@ -97,6 +121,7 @@ export function AiProvidersPanel({
   onSave: () => Promise<void>;
 }) {
   const [selectedTab, setSelectedTab] = useState<string>(activeProvider);
+  const [governanceOpen, setGovernanceOpen] = useState(false);
   const [testingProvider, setTestingProvider] = useState<string | null>(null);
   const [testResults, setTestResults] = useState<
     Record<string, { ok: boolean; message: string }>
@@ -143,95 +168,168 @@ export function AiProvidersPanel({
     }
   };
 
+  const activeProviderName =
+    descriptors.find((d) => d.providerId === activeProvider)?.name ||
+    activeProvider.toUpperCase();
+
   return (
     <div className="space-y-6">
       <Card>
-        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <CardTitle className="text-base">
-              Workspace AI Governance &amp; Quotas
-            </CardTitle>
-            <CardDescription>
-              Control whether AI Copilot features are active, select the active
-              provider, and enforce token &amp; rate limits.
-            </CardDescription>
+        <CardContent className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0 flex-1 space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant={enabled ? 'default' : 'secondary'}>
+                {enabled ? 'AI Enabled' : 'AI Disabled'}
+              </Badge>
+              <span className="text-sm font-medium text-foreground">
+                Active: {activeProviderName}
+              </span>
+              <span className="text-xs text-muted-foreground">
+                · {rateLimitPerMinute} req/min limit
+              </span>
+            </div>
+            <div className="max-w-md space-y-1">
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span>Monthly Usage</span>
+                <span>
+                  {monthlyTokensUsed.toLocaleString()} /{' '}
+                  {monthlyTokenLimit.toLocaleString()} tokens ({quotaPct}%)
+                </span>
+              </div>
+              <Progress value={quotaPct} className="h-1.5" />
+            </div>
           </div>
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant={enabled ? 'default' : 'outline'}
-              onClick={() => onToggleEnabled(!enabled)}
-            >
-              {enabled ? 'AI Enabled' : 'Enable AI'}
-            </Button>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Sheet open={governanceOpen} onOpenChange={setGovernanceOpen}>
+              <SheetTrigger asChild>
+                <Button type="button" size="sm" variant="outline">
+                  <SlidersHorizontal className="mr-1.5 h-3.5 w-3.5" />
+                  Governance &amp; Quotas
+                </Button>
+              </SheetTrigger>
+              <SheetContent side="right" className="flex flex-col sm:max-w-md">
+                <SheetHeader>
+                  <SheetTitle>Workspace AI Governance &amp; Quotas</SheetTitle>
+                  <SheetDescription>
+                    Control whether AI Copilot features are active, select the
+                    active provider, and enforce token &amp; rate limits.
+                  </SheetDescription>
+                </SheetHeader>
+
+                <div className="flex-1 space-y-5 overflow-y-auto py-4">
+                  <div className="flex items-center justify-between rounded-lg border border-border bg-muted/30 px-3.5 py-3">
+                    <div className="space-y-0.5 pr-3">
+                      <p className="text-sm font-medium text-foreground">
+                        Enable AI Features
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        Toggle AI Study Tutor and Studio Copilot across this workspace.
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={enabled ? 'default' : 'outline'}
+                      onClick={() => onToggleEnabled(!enabled)}
+                    >
+                      {enabled ? 'Enabled' : 'Disabled'}
+                    </Button>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label>Active Provider</Label>
+                    <Select
+                      value={activeProvider}
+                      onValueChange={(value) => {
+                        const next = value as AiProviderId;
+                        onChangeActiveProvider(next);
+                        setSelectedTab(next);
+                      }}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Choose provider" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {descriptors.map((desc) => (
+                          <SelectItem
+                            key={desc.providerId}
+                            value={desc.providerId}
+                          >
+                            {desc.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label>Monthly Token Quota</Label>
+                    <Input
+                      type="number"
+                      min={1000}
+                      step={10000}
+                      value={monthlyTokenLimit}
+                      onChange={(e) =>
+                        onChangeMonthlyLimit(Number(e.target.value) || 500000)
+                      }
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label>Rate Limit (Requests / Min)</Label>
+                    <Input
+                      type="number"
+                      min={1}
+                      max={600}
+                      value={rateLimitPerMinute}
+                      onChange={(e) =>
+                        onChangeRateLimit(Number(e.target.value) || 30)
+                      }
+                    />
+                  </div>
+
+                  <div className="space-y-1.5 rounded-lg border border-border bg-muted/20 p-3.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium text-foreground">
+                        Current Month Token Usage
+                      </span>
+                      <span className="text-muted-foreground">
+                        {monthlyTokensUsed.toLocaleString()} /{' '}
+                        {monthlyTokenLimit.toLocaleString()} ({quotaPct}%)
+                      </span>
+                    </div>
+                    <Progress value={quotaPct} />
+                  </div>
+                </div>
+
+                <SheetFooter className="border-t border-border pt-4">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setGovernanceOpen(false)}
+                  >
+                    Close
+                  </Button>
+                  <Button
+                    type="button"
+                    disabled={saving}
+                    onClick={async () => {
+                      await onSave();
+                      setGovernanceOpen(false);
+                    }}
+                  >
+                    <Save className="mr-1.5 h-3.5 w-3.5" />
+                    {saving ? 'Saving...' : 'Save Settings'}
+                  </Button>
+                </SheetFooter>
+              </SheetContent>
+            </Sheet>
+
             <Button type="button" size="sm" disabled={saving} onClick={onSave}>
               <Save className="mr-1.5 h-3.5 w-3.5" />
               {saving ? 'Saving...' : 'Save Settings'}
             </Button>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-5">
-          <div className="grid gap-4 sm:grid-cols-3">
-            <div className="space-y-1.5">
-              <Label>Active Provider</Label>
-              <Select
-                value={activeProvider}
-                onValueChange={(value) => {
-                  const next = value as AiProviderId;
-                  onChangeActiveProvider(next);
-                  setSelectedTab(next);
-                }}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Choose provider" />
-                </SelectTrigger>
-                <SelectContent>
-                  {descriptors.map((desc) => (
-                    <SelectItem key={desc.providerId} value={desc.providerId}>
-                      {desc.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1.5">
-              <Label>Monthly Token Quota</Label>
-              <Input
-                type="number"
-                min={1000}
-                step={10000}
-                value={monthlyTokenLimit}
-                onChange={(e) =>
-                  onChangeMonthlyLimit(Number(e.target.value) || 500000)
-                }
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Rate Limit (Requests / Min)</Label>
-              <Input
-                type="number"
-                min={1}
-                max={600}
-                value={rateLimitPerMinute}
-                onChange={(e) =>
-                  onChangeRateLimit(Number(e.target.value) || 30)
-                }
-              />
-            </div>
-          </div>
-
-          <div className="space-y-1.5 rounded-lg border border-border bg-muted/20 p-3.5">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-foreground">
-                Current Month Token Usage
-              </span>
-              <span className="text-muted-foreground">
-                {monthlyTokensUsed.toLocaleString()} /{' '}
-                {monthlyTokenLimit.toLocaleString()} tokens ({quotaPct}%)
-              </span>
-            </div>
-            <Progress value={quotaPct} />
           </div>
         </CardContent>
       </Card>
@@ -450,16 +548,24 @@ export function AiProvidersPanel({
       </Tabs>
 
       <Card>
-        <CardHeader>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
           <CardTitle className="flex items-center gap-2 text-base">
             <Activity className="h-4 w-4 text-primary" />
             Recent AI Invocation Logs
           </CardTitle>
+          {logsTotal > 0 ? (
+            <span className="text-xs text-muted-foreground">
+              Showing {(logsPage - 1) * logsPageSize + 1}–
+              {Math.min(logsPage * logsPageSize, logsTotal)} of {logsTotal}
+            </span>
+          ) : null}
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-4">
           {logs.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              No AI requests logged in this workspace yet.
+              {loadingLogs
+                ? 'Loading AI invocation logs...'
+                : 'No AI requests logged in this workspace yet.'}
             </p>
           ) : (
             <div className="space-y-2">
@@ -468,12 +574,17 @@ export function AiProvidersPanel({
                   key={log._id}
                   className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3.5 py-2.5 text-xs"
                 >
-                  <div>
+                  <div className="min-w-0">
                     <span className="font-semibold text-foreground">
                       {log.operation}
                     </span>{' '}
                     · <span className="uppercase">{log.provider}</span> (
                     {log.model})
+                    {log.createdAt ? (
+                      <span className="ml-2 text-muted-foreground">
+                        · {new Date(log.createdAt).toLocaleString()}
+                      </span>
+                    ) : null}
                   </div>
                   <div className="flex items-center gap-3 text-muted-foreground">
                     <span>{log.total_tokens} tokens</span>
@@ -488,6 +599,38 @@ export function AiProvidersPanel({
               ))}
             </div>
           )}
+
+          {logsTotalPages > 1 ? (
+            <div className="flex items-center justify-between border-t border-border pt-3">
+              <p className="text-xs text-muted-foreground">
+                Page {logsPage} of {logsTotalPages}
+              </p>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={loadingLogs || logsPage <= 1}
+                  onClick={() => onChangeLogsPage(Math.max(1, logsPage - 1))}
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  Previous
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={loadingLogs || logsPage >= logsTotalPages}
+                  onClick={() =>
+                    onChangeLogsPage(Math.min(logsTotalPages, logsPage + 1))
+                  }
+                >
+                  Next
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            </div>
+          ) : null}
         </CardContent>
       </Card>
     </div>

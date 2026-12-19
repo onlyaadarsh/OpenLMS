@@ -1,4 +1,8 @@
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Types } from 'mongoose';
 
@@ -10,6 +14,7 @@ jest.mock('node:dns/promises', () => ({
 import {
   DomainType,
   TenantAccountType,
+  TenantPlan,
   TenantRole,
   TenantStatus,
 } from '@openlms/types';
@@ -349,5 +354,118 @@ describe('TenantService', () => {
     );
     expect(details.domains[0].host).toBe('thecoder.openlms.billionlogic.com');
     expect(details.cnameTarget).toBe('cname.openlms.billionlogic.com');
+  });
+
+  it('respects CUSTOM_DOMAINS_ENABLED, CUSTOM_DOMAIN_CNAME_TARGET, and VERCEL_EDGE_ROUTING_ENABLED per plan', async () => {
+    const tenantId = new Types.ObjectId();
+    let plan: string = TenantPlan.PLATINUM;
+
+    const tenantRepoMock: any = {
+      findByIdLean: jest.fn(async () => ({
+        _id: tenantId,
+        slug: 'thecoder',
+        name: 'The Coder',
+        plan,
+        status: TenantStatus.ACTIVE,
+      })),
+      findDomainsByTenantLean: jest.fn(async () => [
+        {
+          _id: new Types.ObjectId(),
+          tenant_id: tenantId,
+          host: 'thecoder.classroot.in',
+          type: DomainType.SUBDOMAIN,
+          is_primary: true,
+          dns_verified: true,
+        },
+      ]),
+      findDomainByHostLean: jest.fn(async () => null),
+      createDomain: jest.fn(async (doc: any) => ({
+        _id: new Types.ObjectId(),
+        ...doc,
+      })),
+    };
+
+    const vercelMock: any = {
+      isEnabled: jest.fn(() => true),
+      addDomainToProject: jest.fn(async () => ({
+        verified: false,
+        misconfigured: true,
+        cnameTarget: 'edge.custom-vercel.example',
+        externalChallenges: [],
+      })),
+    };
+
+    // 1. Open-source / VPS mode: CUSTOM_DOMAINS_ENABLED=true, VERCEL_EDGE_ROUTING_ENABLED=false, custom CNAME target
+    const openSourceService = new TenantService(
+      tenantRepoMock,
+      {} as any,
+      {} as any,
+      cacheService,
+      new ConfigService({
+        PLATFORM_BASE_DOMAIN: 'classroot.in',
+        CUSTOM_DOMAINS_ENABLED: 'true',
+        CUSTOM_DOMAIN_CNAME_TARGET: 'edge.myacademy.org',
+        VERCEL_EDGE_ROUTING_ENABLED: 'false',
+      }),
+      vercelMock,
+    );
+
+    const ossDetails = await openSourceService.getTenantDetails(String(tenantId));
+    expect(ossDetails.providerMode).toBe('standard');
+    expect(ossDetails.cnameTarget).toBe('edge.myacademy.org');
+    expect(ossDetails.vercelEdgeRoutingEnabled).toBe(false);
+
+    const ossDomain = await openSourceService.addCustomDomain(String(tenantId), {
+      host: 'learn.acme.org',
+      isPrimary: false,
+    });
+    expect(ossDomain.providerMode).toBe('standard');
+    expect(ossDomain.dnsInstructions.cnameTarget).toBe('edge.myacademy.org');
+    expect(vercelMock.addDomainToProject).not.toHaveBeenCalled();
+
+    // 2. Vercel Edge enabled via env: Platinum uses Vercel, Starter uses custom CNAME
+    const vercelEnabledService = new TenantService(
+      tenantRepoMock,
+      {} as any,
+      {} as any,
+      cacheService,
+      new ConfigService({
+        PLATFORM_BASE_DOMAIN: 'classroot.in',
+        CUSTOM_DOMAINS_ENABLED: 'true',
+        CUSTOM_DOMAIN_CNAME_TARGET: 'vps.classroot.in',
+        VERCEL_EDGE_ROUTING_ENABLED: 'true',
+      }),
+      vercelMock,
+    );
+
+    const platDetails = await vercelEnabledService.getTenantDetails(String(tenantId));
+    expect(platDetails.providerMode).toBe('vercel');
+    expect(platDetails.vercelEdgeRoutingEnabled).toBe(true);
+
+    plan = TenantPlan.STARTER;
+    const starterDetails = await vercelEnabledService.getTenantDetails(String(tenantId));
+    expect(starterDetails.providerMode).toBe('standard');
+    expect(starterDetails.cnameTarget).toBe('vps.classroot.in');
+
+    // 3. CUSTOM_DOMAINS_ENABLED=false blocks custom domains and hides section flag
+    const disabledDomainsService = new TenantService(
+      tenantRepoMock,
+      {} as any,
+      {} as any,
+      cacheService,
+      new ConfigService({
+        PLATFORM_BASE_DOMAIN: 'classroot.in',
+        CUSTOM_DOMAINS_ENABLED: 'false',
+      }),
+    );
+
+    const usage = await disabledDomainsService.getTenantUsage(String(tenantId));
+    expect(usage.customDomainsEnabled).toBe(false);
+    await expect(
+      disabledDomainsService.addCustomDomain(String(tenantId), {
+        host: 'learn.disabled.org',
+        isPrimary: false,
+      }),
+    ).rejects.toThrow(ForbiddenException);
   });
 });

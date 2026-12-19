@@ -2,7 +2,8 @@ import React from 'react';
 import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
-import { ThemeModePolicy } from '@openlms/types';
+import { PauseCircle } from 'lucide-react';
+import { TenantStatus, ThemeModePolicy } from '@openlms/types';
 import {
   fetchPublicThemeBundle,
   fetchResolvedTenant,
@@ -27,6 +28,17 @@ export async function generateMetadata({
 
   if (!tenant) {
     return { title: 'Workspace Not Found — OpenLMS' };
+  }
+
+  if (tenant.status === TenantStatus.SUSPENDED) {
+    return {
+      title: `${tenant.name} — Temporarily Paused`,
+      description: 'This academy is currently paused.',
+    };
+  }
+
+  if (!themeBundle) {
+    return { title: `${tenant.name} — OpenLMS` };
   }
 
   const brandName = themeBundle?.theme.branding.brandName || tenant.name;
@@ -81,7 +93,37 @@ export default async function TenantSiteLayout({
     fetchPublicThemeBundle(tenantParam),
   ]);
 
-  if (!tenant || !themeBundle) {
+  if (!tenant) {
+    notFound();
+  }
+
+  if (tenant.status === TenantStatus.SUSPENDED) {
+    const isAdminBan = tenant.suspendedReason === 'admin';
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-muted/30 px-6 py-16 text-foreground">
+        <div className="w-full max-w-lg rounded-2xl border border-border bg-card p-8 text-center shadow-sm">
+          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-400">
+            <PauseCircle className="h-6 w-6" />
+          </div>
+          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            {tenant.slug}
+          </p>
+          <h1 className="mt-1 font-heading text-2xl font-bold text-foreground">
+            {isAdminBan
+              ? `${tenant.name} Is Unavailable`
+              : `${tenant.name} Is Temporarily Paused`}
+          </h1>
+          <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+            {isAdminBan
+              ? 'This academy is currently unavailable. Please contact support if you need assistance.'
+              : 'This academy is temporarily paused right now. Please check back later or contact the academy administrator if you need help.'}
+          </p>
+        </div>
+      </main>
+    );
+  }
+
+  if (!themeBundle) {
     notFound();
   }
 

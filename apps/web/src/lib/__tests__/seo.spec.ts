@@ -8,7 +8,7 @@ import {
 } from '../server/seo';
 
 describe('Tenant SEO, JSON-LD, Sitemap & Robots helpers', () => {
-  it('resolves canonical URLs across custom domains and /site/<slug> paths', () => {
+  it('resolves canonical URLs across custom domains and /<slug> paths', () => {
     expect(
       resolveTenantBaseUrl({
         requestHeaders: new Headers({
@@ -24,9 +24,9 @@ describe('Tenant SEO, JSON-LD, Sitemap & Robots helpers', () => {
         requestHeaders: new Headers({
           host: 'localhost:3000',
         }),
-        basePath: '/site/acme',
+        basePath: '/acme',
       }),
-    ).toBe('http://localhost:3000/site/acme');
+    ).toBe('http://localhost:3000/acme');
   });
 
   it('builds Schema.org Course JSON-LD and escapes script tags safely', () => {

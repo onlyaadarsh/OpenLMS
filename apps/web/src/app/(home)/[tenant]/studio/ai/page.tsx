@@ -33,10 +33,13 @@ function buildProviderState(
   };
 }
 
+const AI_LOGS_PAGE_SIZE = 10;
+
 export default function StudioAiPage() {
   const { tenant } = useTenantContext();
 
   const [loading, setLoading] = useState(true);
+  const [loadingLogs, setLoadingLogs] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -53,6 +56,41 @@ export default function StudioAiPage() {
     Record<string, AiProviderFormEntry>
   >({});
   const [logs, setLogs] = useState<AiUsageLogItem[]>([]);
+  const [logsPage, setLogsPage] = useState(1);
+  const [logsTotal, setLogsTotal] = useState(0);
+  const [logsTotalPages, setLogsTotalPages] = useState(1);
+
+  const fetchUsagePage = useCallback(
+    async (page: number) => {
+      const headers = buildTenantClientHeaders(tenant.slug);
+      setLoadingLogs(true);
+      try {
+        const usageRes = await fetch(
+          `/api/v1/ai/usage?page=${page}&limit=${AI_LOGS_PAGE_SIZE}`,
+          {
+            credentials: 'include',
+            headers,
+            cache: 'no-store',
+          },
+        );
+        if (!usageRes.ok) return;
+        const usageData = await usageRes.json().catch(() => null);
+        if (usageData) {
+          setMonthlyTokensUsed(Number(usageData.monthlyTokensUsed || 0));
+          setLogs(Array.isArray(usageData.logs) ? usageData.logs : []);
+          const p = usageData.pagination;
+          if (p) {
+            setLogsPage(Number(p.page || page));
+            setLogsTotal(Number(p.total || 0));
+            setLogsTotalPages(Math.max(1, Number(p.totalPages || 1)));
+          }
+        }
+      } finally {
+        setLoadingLogs(false);
+      }
+    },
+    [tenant.slug],
+  );
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -65,7 +103,7 @@ export default function StudioAiPage() {
           headers,
           cache: 'no-store',
         }),
-        fetch('/api/v1/ai/usage', {
+        fetch(`/api/v1/ai/usage?page=1&limit=${AI_LOGS_PAGE_SIZE}`, {
           credentials: 'include',
           headers,
           cache: 'no-store',
@@ -102,6 +140,12 @@ export default function StudioAiPage() {
         if (usageData) {
           setMonthlyTokensUsed(Number(usageData.monthlyTokensUsed || 0));
           setLogs(Array.isArray(usageData.logs) ? usageData.logs : []);
+          const p = usageData.pagination;
+          if (p) {
+            setLogsPage(Number(p.page || 1));
+            setLogsTotal(Number(p.total || 0));
+            setLogsTotalPages(Math.max(1, Number(p.totalPages || 1)));
+          }
         }
       }
     } catch (err) {
@@ -207,6 +251,12 @@ export default function StudioAiPage() {
           descriptors={descriptors}
           providers={providers}
           logs={logs}
+          logsPage={logsPage}
+          logsPageSize={AI_LOGS_PAGE_SIZE}
+          logsTotal={logsTotal}
+          logsTotalPages={logsTotalPages}
+          loadingLogs={loadingLogs}
+          onChangeLogsPage={(nextPage) => void fetchUsagePage(nextPage)}
           saving={saving}
           onToggleEnabled={setEnabled}
           onChangeActiveProvider={setActiveProvider}

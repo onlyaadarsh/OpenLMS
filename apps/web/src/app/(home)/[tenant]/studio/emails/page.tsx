@@ -1,10 +1,17 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Mail, Save } from 'lucide-react';
+import { CheckCircle2, Mail, Palette, Save, Server } from 'lucide-react';
 import type { EmailThemeConfig, ThemeConfig } from '@openlms/types';
 import { Button } from '@/components/ui/button';
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from '@/components/ui/tabs';
 import { EmailDesignerPanel } from '@/components/studio/certificates/EmailDesignerPanel';
+import { TenantSmtpPanel } from '@/components/studio/certificates/TenantSmtpPanel';
 import { StudioPageSkeleton } from '@/components/studio/StudioPageSkeleton';
 import { useTenantContext } from '@/components/tenant/TenantContext';
 import { buildTenantClientHeaders } from '@/lib/client/tenant-client';
@@ -14,6 +21,7 @@ export default function StudioEmailsPage() {
 
   const [draftTheme, setDraftTheme] = useState<ThemeConfig | null>(null);
   const [emailTheme, setEmailTheme] = useState<EmailThemeConfig>({});
+  const [activeTab, setActiveTab] = useState<'branding' | 'smtp'>('branding');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -109,13 +117,15 @@ export default function StudioEmailsPage() {
           </p>
         </div>
 
-        <Button
-          onClick={handleSaveAndPublish}
-          disabled={loading || saving || !draftTheme}
-        >
-          <Save className="mr-2 h-4 w-4" />
-          {saving ? 'Publishing...' : 'Save & Publish Email Branding'}
-        </Button>
+        {activeTab === 'branding' ? (
+          <Button
+            onClick={handleSaveAndPublish}
+            disabled={loading || saving || !draftTheme}
+          >
+            <Save className="mr-2 h-4 w-4" />
+            {saving ? 'Publishing...' : 'Save & Publish Email Branding'}
+          </Button>
+        ) : null}
       </div>
 
       {error ? (
@@ -137,11 +147,37 @@ export default function StudioEmailsPage() {
       {loading || !draftTheme ? (
         <StudioPageSkeleton variant="tabs" />
       ) : (
-        <EmailDesignerPanel
-          tenantSlug={tenant.slug}
-          emailTheme={emailTheme}
-          onChange={setEmailTheme}
-        />
+        <Tabs
+          value={activeTab}
+          onValueChange={(v) => setActiveTab(v === 'smtp' ? 'smtp' : 'branding')}
+          className="space-y-6"
+        >
+          <TabsList>
+            <TabsTrigger value="branding" className="gap-1.5">
+              <Palette className="h-3.5 w-3.5" />
+              Templates &amp; Logs
+            </TabsTrigger>
+            <TabsTrigger value="smtp" className="gap-1.5">
+              <Server className="h-3.5 w-3.5" />
+              White-Label SMTP
+            </TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="branding">
+            <EmailDesignerPanel
+              tenantSlug={tenant.slug}
+              emailTheme={emailTheme}
+              onChange={setEmailTheme}
+            />
+          </TabsContent>
+
+          <TabsContent value="smtp">
+            <TenantSmtpPanel
+              tenantSlug={tenant.slug}
+              brandName={draftTheme.branding?.brandName || tenant.name}
+            />
+          </TabsContent>
+        </Tabs>
       )}
     </div>
   );

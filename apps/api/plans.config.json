@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "plans": [
+    {
+      "plan": "demo",
+      "label": "Demo Sandbox",
+      "tagline": "Explore OpenLMS live with a 1-course showcase academy.",
+      "rank": 0,
+      "isDefault": true,
+      "isPublic": true,
+      "isActive": true,
+      "monthlyPriceInr": 0,
+      "monthlyPriceUsd": 0,
+      "maxAcademies": 1,
+      "maxCourses": 1,
+      "maxVideos": 5,
+      "maxVideoBytes": 104857600,
+      "customDomains": false,
+      "edgeHosting": false,
+      "hostingTarget": "vps",
+      "features": [
+        "Up to 1 demo academy workspace",
+        "Up to 1 course in Studio",
+        "Up to 5 HLS-transcoded videos (max 100 MB each)",
+        "Theme Customizer & Storefront Preview",
+        "Shared OpenLMS / Demo subdomain"
+      ]
+    },
+    {
+      "plan": "starter",
+      "label": "Starter",
+      "tagline": "Launch a live monetized academy on dedicated VPS infrastructure.",
+      "rank": 1,
+      "isDefault": false,
+      "isPublic": true,
+      "isActive": true,
+      "monthlyPriceInr": 999,
+      "monthlyPriceUsd": 12,
+      "maxAcademies": 1,
+      "maxCourses": 10,
+      "maxVideos": 50,
+      "maxVideoBytes": 2147483648,
+      "customDomains": true,
+      "edgeHosting": false,
+      "hostingTarget": "vps",
+      "features": [
+        "Up to 1 academy workspace",
+        "Up to 10 published courses",
+        "Up to 50 HLS videos (max 2 GB each)",
+        "White-label custom domain (Cloudflare for SaaS)",
+        "Cashfree / Razorpay / Stripe course checkout"
+      ]
+    },
+    {
+      "plan": "pro",
+      "label": "Pro",
+      "tagline": "Global Vercel Edge frontend routing for growing academies.",
+      "rank": 2,
+      "badgeText": "Popular",
+      "isDefault": false,
+      "isPublic": true,
+      "isActive": true,
+      "monthlyPriceInr": 2999,
+      "monthlyPriceUsd": 39,
+      "maxAcademies": 2,
+      "maxCourses": 50,
+      "maxVideos": 250,
+      "maxVideoBytes": 5368709120,
+      "customDomains": true,
+      "edgeHosting": true,
+      "hostingTarget": "vercel",
+      "features": [
+        "Up to 2 academy workspaces",
+        "Up to 50 published courses",
+        "Up to 250 HLS videos (max 5 GB each)",
+        "Vercel Edge subdomain + custom domain CDN",
+        "BYOK AI Study Tutor & Curriculum Copilot"
+      ]
+    },
+    {
+      "plan": "platinum",
+      "label": "Platinum",
+      "tagline": "Unlimited courses, videos, and dedicated Vercel Edge delivery.",
+      "rank": 3,
+      "isDefault": false,
+      "isPublic": true,
+      "isActive": true,
+      "monthlyPriceInr": 6999,
+      "monthlyPriceUsd": 89,
+      "maxAcademies": 3,
+      "maxCourses": null,
+      "maxVideos": null,
+      "maxVideoBytes": 5368709120,
+      "customDomains": true,
+      "edgeHosting": true,
+      "hostingTarget": "vercel",
+      "features": [
+        "Up to 3 academy workspaces",
+        "Unlimited courses & HLS video library (up to 5 GB per file)",
+        "Priority Vercel Edge frontend delivery (<slug>.classroot.in + custom domain)",
+        "Full AI Study Tutor, Certificates, SCORM & Webhooks",
+        "Dedicated tenant domain automation"
+      ]
+    }
+  ]
+}

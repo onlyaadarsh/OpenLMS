@@ -1,6 +1,7 @@
 import { forwardRef, Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { AiModule } from 'src/modules/ai/ai.module';
+import { TenantModule } from 'src/modules/tenant/tenant.module';
 import { CourseController } from './controller/course.controller';
 import { CourseRepository } from './repository/course.repository';
 import { Course, CourseSchema } from './schema/course.schema';
@@ -19,6 +20,7 @@ import { CourseService } from './service/course.service';
       { name: Lesson.name, schema: LessonSchema },
     ]),
     forwardRef(() => AiModule),
+    forwardRef(() => TenantModule),
   ],
   controllers: [CourseController],
   providers: [CourseRepository, CourseService],

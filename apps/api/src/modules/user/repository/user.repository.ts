@@ -37,6 +37,28 @@ export class UserRepository {
     return this.userModel.findById(id);
   }
 
+  async findByIdLean(id: string): Promise<Record<string, any> | null> {
+    if (!Types.ObjectId.isValid(id)) return null;
+    return this.userModel.findById(id).lean();
+  }
+
+  async updateEntitledPlan(
+    userId: string,
+    plan: string,
+    expiresAt?: Date,
+  ): Promise<void> {
+    if (!Types.ObjectId.isValid(userId)) return;
+    await this.userModel.updateOne(
+      { _id: new Types.ObjectId(userId) },
+      {
+        $set: {
+          entitled_plan: plan,
+          ...(expiresAt ? { entitled_plan_expires_at: expiresAt } : {}),
+        },
+      },
+    );
+  }
+
   async createUser(data: Record<string, any>): Promise<UserDocument> {
     return this.userModel.create(data);
   }

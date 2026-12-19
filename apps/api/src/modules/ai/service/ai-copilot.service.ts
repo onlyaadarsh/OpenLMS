@@ -148,12 +148,39 @@ export class AiCopilotService {
     }
   }
 
-  async getUsageSummary(tenantId: string) {
-    const [monthlyTokensUsed, logs] = await Promise.all([
+  async getUsageSummary(
+    tenantId: string,
+    params: { page?: number; limit?: number } = {},
+  ) {
+    const page = Math.max(1, Math.floor(Number(params.page) || 1));
+    const limit = Math.min(
+      50,
+      Math.max(1, Math.floor(Number(params.limit) || 10)),
+    );
+
+    const [monthlyTokensUsed, paginated] = await Promise.all([
       this.quotaService.getMonthlyTokensUsed(tenantId),
-      this.aiRepository.listRecentUsageLogs(tenantId, 20),
+      typeof this.aiRepository.listUsageLogsPaginated === 'function'
+        ? this.aiRepository.listUsageLogsPaginated(tenantId, { page, limit })
+        : this.aiRepository.listRecentUsageLogs(tenantId, limit).then((items) => ({
+            items,
+            total: items.length,
+            page,
+            limit,
+            totalPages: 1,
+          })),
     ]);
-    return { monthlyTokensUsed, logs };
+
+    return {
+      monthlyTokensUsed,
+      logs: paginated.items,
+      pagination: {
+        total: paginated.total,
+        page: paginated.page,
+        limit: paginated.limit,
+        totalPages: paginated.totalPages,
+      },
+    };
   }
 
   private buildDraftLessonContent(lesson: {
