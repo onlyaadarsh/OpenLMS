@@ -419,14 +419,14 @@ async function main() {
 
     console.log('8. Verifying live Next.js SSR pages...');
     const webRoutes = [
-      ['/onboarding', 'Launch Your White-Label Academy'],
-      [`/sites/${tenantSlug}`, 'Verified End-to-End Learning Academy'],
-      [`/sites/${tenantSlug}/courses`, `Distributed Systems ${suffix}`],
-      [`/sites/${tenantSlug}/courses/${courseSlug}`, `Distributed Systems ${suffix}`],
-      [`/sites/${tenantSlug}/embed/course/${courseSlug}`, 'Powered by OpenLMS'],
+      ['/onboarding', 'Preparing academy setup...'],
+      [`/${tenantSlug}`, 'Verified End-to-End Learning Academy'],
+      [`/${tenantSlug}/courses`, `Distributed Systems ${suffix}`],
+      [`/${tenantSlug}/courses/${courseSlug}`, `Distributed Systems ${suffix}`],
+      [`/${tenantSlug}/embed/course/${courseSlug}`, 'Powered by OpenLMS'],
       [`/verify/${credentialId}`, credentialId],
-      [`/sites/${tenantSlug}/robots.txt`, 'Sitemap:'],
-      [`/sites/${tenantSlug}/sitemap.xml`, courseSlug],
+      [`/${tenantSlug}/robots.txt`, 'Sitemap:'],
+      [`/${tenantSlug}/sitemap.xml`, courseSlug],
     ];
 
     for (const [route, expectedSnippet] of webRoutes) {
