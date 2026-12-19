@@ -113,7 +113,7 @@ NEXT_PUBLIC_SAAS_PRICING_URL=https://classroot.in/pricing
 SAAS_PLANS_ENABLED=true
 AUTH_COOKIE_DOMAIN=.classroot.in
 SHOWCASE_DEMO_HOSTS=openlms.billionlogic.com
-PLATFORM_PLANS_CONFIG_PATH=plans.config.json
+PLATFORM_PLANS_CONFIG_PATH=apps/api/plans.config.json
 
 # Custom Domains
 CUSTOM_DOMAINS_ENABLED=true

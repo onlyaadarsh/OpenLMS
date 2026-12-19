@@ -195,10 +195,13 @@ jobs:
           platforms: ${{ vars.DOCKER_PLATFORMS || 'linux/arm64' }}
           push: true
           build-args: |
-            NEXT_PUBLIC_ROOT_DOMAIN=${{ vars.NEXT_PUBLIC_ROOT_DOMAIN || 'openlms.billionlogic.com' }}
-            PLATFORM_BASE_DOMAIN=${{ vars.PLATFORM_BASE_DOMAIN || 'openlms.billionlogic.com' }}
-            NEXT_PUBLIC_API_URL=${{ vars.NEXT_PUBLIC_API_URL || 'https://openlms.billionlogic.com' }}
+            NEXT_PUBLIC_ROOT_DOMAIN=${{ vars.NEXT_PUBLIC_ROOT_DOMAIN || 'classroot.in' }}
+            PLATFORM_BASE_DOMAIN=${{ vars.PLATFORM_BASE_DOMAIN || 'classroot.in' }}
+            NEXT_PUBLIC_APP_URL=${{ vars.NEXT_PUBLIC_APP_URL || 'https://app.classroot.in' }}
+            NEXT_PUBLIC_API_URL=${{ vars.NEXT_PUBLIC_API_URL || 'https://api.classroot.in' }}
             API_INTERNAL_URL=${{ vars.API_INTERNAL_URL || 'http://api:4000' }}
+            NEXT_PUBLIC_SAAS_LANDING_URL=${{ vars.NEXT_PUBLIC_SAAS_LANDING_URL || 'https://classroot.in' }}
+            NEXT_PUBLIC_SAAS_PRICING_URL=${{ vars.NEXT_PUBLIC_SAAS_PRICING_URL || 'https://classroot.in/pricing' }}
           tags: |
             ${{ needs.prepare.outputs.web_image }}
             ghcr.io/${{ needs.prepare.outputs.repo_lower }}-web:latest
