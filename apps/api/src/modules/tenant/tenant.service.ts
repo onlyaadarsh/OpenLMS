@@ -877,6 +877,14 @@ export class TenantService {
     )
       .trim()
       .replace(/\/$/, '');
+    const platformAppUrl = (
+      this.configService.get<string>('PLATFORM_APP_URL') ||
+      process.env.PLATFORM_APP_URL ||
+      clientHomepage ||
+      `https://app.${baseDomain}`
+    )
+      .trim()
+      .replace(/\/$/, '');
     const normalizedOrigin = (requestOrigin || '').trim().replace(/\/$/, '');
     const isLocalRequest =
       !isProd &&
@@ -919,7 +927,7 @@ export class TenantService {
           : `${protocol}://${primaryHost}`;
         const studioUrl = isLocalRequest
           ? `${localBaseOrigin}/${tenant.slug}/studio`
-          : `${protocol}://${primaryHost}/studio`;
+          : `${platformAppUrl}/${tenant.slug}/studio`;
         const [coursesCount, videosCount] = await Promise.all([
           typeof this.tenantRepository.countCoursesByTenant === 'function'
             ? this.tenantRepository.countCoursesByTenant(tid)

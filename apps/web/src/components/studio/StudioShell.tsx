@@ -32,6 +32,7 @@ import { StudioPageSkeleton } from '@/components/studio/StudioPageSkeleton';
 import { useTenantContext, useTenantCopy } from '@/components/tenant/TenantContext';
 import { logoutSession } from '@/lib/client/auth-session';
 import { withBasePath } from '@/lib/client/tenant-client';
+import { isAppControlHost, isPlatformRootHost } from '@/lib/tenant-routing';
 import {
   getSaasPricingUrl,
   resolveWorkspaceConsoleUrl,
@@ -60,10 +61,37 @@ export function StudioShell({ children }: { children: React.ReactNode }) {
   } = useTenantUsage(tenant.slug);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [workspaceUrl, setWorkspaceUrl] = useState('/workspace');
+  const [liveAcademyUrl, setLiveAcademyUrl] = useState(
+    withBasePath(basePath, '/'),
+  );
 
   useEffect(() => {
     setWorkspaceUrl(resolveWorkspaceConsoleUrl({ basePath }));
-  }, [basePath]);
+    const isLocalHost =
+      typeof window !== 'undefined' &&
+      (window.location.hostname === 'localhost' ||
+        window.location.hostname === '127.0.0.1');
+    if (isLocalHost) {
+      setLiveAcademyUrl(withBasePath(basePath, '/'));
+      return;
+    }
+    const rootDomain = (process.env.NEXT_PUBLIC_ROOT_DOMAIN || 'classroot.in')
+      .trim()
+      .toLowerCase()
+      .split(':')[0];
+    const candidateHost = (tenant.host || '').trim().toLowerCase();
+    const targetHost =
+      candidateHost &&
+      !isAppControlHost(candidateHost, rootDomain) &&
+      !isPlatformRootHost(candidateHost, rootDomain)
+        ? candidateHost
+        : `${tenant.slug}.${rootDomain}`;
+    const protocol =
+      targetHost.endsWith('.local') || targetHost.includes('localhost')
+        ? 'http'
+        : 'https';
+    setLiveAcademyUrl(`${protocol}://${targetHost}`);
+  }, [basePath, tenant.host, tenant.slug]);
   const isInternalWorkspaceUrl = workspaceUrl.startsWith('/');
 
   const isProgramsRoute =
@@ -382,15 +410,15 @@ export function StudioShell({ children }: { children: React.ReactNode }) {
             <span>All Workspaces</span>
           </a>
         )}
-        <Link
-          href={withBasePath(basePath, '/')}
+        <a
+          href={liveAcademyUrl}
           target="_blank"
           rel="noreferrer"
           className="flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
         >
           <ExternalLink className="h-3.5 w-3.5 shrink-0" />
           <span>View Live Academy</span>
-        </Link>
+        </a>
       </div>
 
       <div className="shrink-0 border-t border-border bg-card px-3 py-2">
