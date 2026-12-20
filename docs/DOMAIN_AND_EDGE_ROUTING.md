@@ -25,7 +25,7 @@ How a custom domain connects depends on two checks in `TenantService`:
 1. `VERCEL_EDGE_ROUTING_ENABLED=true` (and Vercel credentials configured), **AND**
 2. The tenant's active plan in `plans.config.json` has `edgeHosting: true` (`Pro` / `Platinum`).
 
-If both are true, the domain uses Vercel Edge routing; otherwise it uses standard `CUSTOM_DOMAIN_CNAME_TARGET` (or Cloudflare for SaaS if configured).
+If both are true, the domain is registered with the Vercel project and uses Vercel Edge routing. The domain owner still needs to create the DNS records returned by the API. Otherwise, the domain uses standard `CUSTOM_DOMAIN_CNAME_TARGET` or Cloudflare for SaaS if configured.
 
 ```mermaid
 sequenceDiagram
@@ -132,7 +132,7 @@ sequenceDiagram
     TenantSvc->>TenantSvc: Check shouldUseVercelForPlan("pro") -> true
 
     TenantSvc->>CF: ensureVercelEdgeSubdomain("thecoder.<baseDomain>")
-    CF-->>TenantSvc: Create/Update proxied CNAME -> cname.vercel-dns.com
+    CF-->>TenantSvc: Create/Update DNS-only CNAME -> cname.vercel-dns.com
     TenantSvc->>Vercel: addDomainToProject("thecoder.<baseDomain>")
 
     loop Every existing custom domain on tenant
@@ -146,6 +146,31 @@ sequenceDiagram
 When an account later **downgrades back to Starter** (or expires to `demo`):
 1. `applyPlanChange` removes `<slug>.<PLATFORM_BASE_DOMAIN>` from the Vercel project via `VercelDomainsService.removeDomainFromProject`.
 2. It removes the Cloudflare subdomain CNAME override via `CloudflareDomainsService.removeDnsRecord`, reverting traffic cleanly to the default platform wildcard / VPS route.
+
+### What gets registered where
+
+The platform subdomain and a customer-owned custom domain use different provisioning flows:
+
+| Hostname | Vercel project | Cloudflare API | Who creates the DNS record? |
+|---|---|---|---|
+| `<slug>.<PLATFORM_BASE_DOMAIN>` for an eligible Pro / Platinum tenant | Adds the hostname to the Vercel project | Creates an exact, DNS-only CNAME override to the Vercel target. This overrides the wildcard record for that hostname. | OpenLMS automation |
+| Customer-owned custom domain for an eligible Pro / Platinum tenant | Adds the hostname to the Vercel project and returns the CNAME target and any Vercel verification challenges | Does not create a DNS record in the customer's zone | The domain owner, at their DNS provider |
+| Customer-owned custom domain without Vercel edge routing | Not used | Adds a Cloudflare for SaaS Custom Hostname if configured; otherwise uses the standard CNAME target | The domain owner, at their DNS provider |
+
+For a customer-owned custom domain, `addCustomDomain` stores a pending domain record and returns DNS instructions, including the `_openlms.<domain>` TXT ownership-verification record. On Pro / Platinum, it calls `VercelDomainsService.addDomainToProject`; it does **not** create a record in the customer's Cloudflare DNS zone. The owner must add the requested CNAME and TXT records, then verify the domain in Studio. Cloudflare for SaaS registration is a separate fallback path, not DNS-zone record automation.
+
+The `app.<PLATFORM_BASE_DOMAIN>` hostname is separate from tenant subdomains. Routing `<slug>.<PLATFORM_BASE_DOMAIN>` to Vercel does not move `app.<PLATFORM_BASE_DOMAIN>/<slug>/studio`; that path follows the DNS destination for the `app` hostname. If `apps/web` runs on Vercel, its server-side API URL must also be reachable from Vercel (for example, `https://api.<PLATFORM_BASE_DOMAIN>`), not a Docker-only hostname such as `http://api:4000`.
+
+### Provisioning prerequisites and verification
+
+Vercel routing requires all of the following:
+- `VERCEL_EDGE_ROUTING_ENABLED=true` in the API environment.
+- A working `VERCEL_AUTH_TOKEN` and `VERCEL_PROJECT_ID` (plus `VERCEL_TEAM_ID` when applicable).
+- A plan whose `edgeHosting` entitlement is `true` (`pro` or `platinum` in `plans.config.json`).
+- For automatic platform-subdomain DNS overrides, working `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ZONE_ID`.
+- The Vercel project must deploy `apps/web` and be configured to serve the registered tenant hostnames.
+
+Changing the environment flag alone does not move an already-provisioned hostname. Run the plan-change/reconciliation path, then verify both that the exact hostname is registered in the Vercel project and that Cloudflare has the expected exact CNAME override. The wildcard record can remain pointed at the VPS for tenants that are not on an edge-hosting plan. During plan-change subdomain sync, a Vercel domain-registration error is currently treated as best-effort, so do not treat the tenant's `edge_routing_provider` value alone as proof that Vercel accepted the domain.
 
 ---
 

@@ -122,7 +122,8 @@ export function DedicatedPricingClient({
           <p className="text-sm leading-relaxed text-slate-600">
             Plans apply to your entire ClassRoot account—upgrading unlocks higher
             limits, additional academy workspaces, custom domains, and Vercel Edge
-            CDN routing across every academy you own.
+            CDN routing across every academy you own. Paid plans are billed
+            monthly in Indian Rupees (INR).
           </p>
         </div>
 
@@ -262,7 +263,7 @@ export function DedicatedPricingClient({
                 <div>
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="text-lg font-bold text-slate-900">
-                      {isDemo ? 'Free / Demo' : plan.label}
+                      {isDemo ? 'Free' : plan.label}
                     </h3>
                     {isCurrent ? (
                       <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
@@ -368,6 +369,26 @@ export function DedicatedPricingClient({
           })}
         </section>
       </main>
+
+      <footer className="border-t border-slate-200 bg-white px-6 py-6">
+        <nav
+          aria-label="Policy links"
+          className="mx-auto flex max-w-6xl flex-wrap gap-x-5 gap-y-2 text-xs text-slate-500"
+        >
+          <Link href="/" className="hover:text-slate-800">
+            Home
+          </Link>
+          <Link href="/contact" className="hover:text-slate-800">
+            Contact Us
+          </Link>
+          <Link href="/terms" className="hover:text-slate-800">
+            Terms &amp; Conditions
+          </Link>
+          <Link href="/refunds" className="hover:text-slate-800">
+            Refunds &amp; Cancellations
+          </Link>
+        </nav>
+      </footer>
 
       <AuthCheckoutModal
         modalOpen={billing.modalOpen}
