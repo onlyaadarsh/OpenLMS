@@ -3,7 +3,7 @@ import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import { PauseCircle } from 'lucide-react';
-import { TenantStatus, ThemeModePolicy } from '@openlms/types';
+import { TenantStatus } from '@openlms/types';
 import {
   fetchPublicThemeBundle,
   fetchResolvedTenant,
@@ -127,18 +127,16 @@ export default async function TenantSiteLayout({
     notFound();
   }
 
-  const forceDark =
-    themeBundle.theme.modePolicy === ThemeModePolicy.DARK_ONLY;
   const themeInitScript = `
 (function() {
   try {
     var policy = ${JSON.stringify(themeBundle.theme.modePolicy)};
     var defMode = ${JSON.stringify(themeBundle.theme.defaultMode)};
     var root = document.documentElement;
-    if (policy === 'dark_only') { root.classList.add('dark'); return; }
     if (policy === 'light_only') { root.classList.remove('dark'); return; }
     var saved = window.localStorage.getItem('openlms-color-mode');
-    var useDark = saved ? saved === 'dark' : (defMode === 'dark' || (defMode === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches));
+    var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    var useDark = saved ? saved === 'dark' : (policy === 'dark_only' ? prefersDark : (defMode === 'dark' || (defMode === 'system' && prefersDark)));
     root.classList.toggle('dark', Boolean(useDark));
   } catch (e) {}
 })();`;
@@ -146,11 +144,7 @@ export default async function TenantSiteLayout({
   return (
     <div
       id="openlms-site-root"
-      className={
-        forceDark
-          ? 'dark min-h-screen flex flex-col bg-background text-foreground'
-          : 'min-h-screen flex flex-col bg-background text-foreground'
-      }
+      className="min-h-screen flex flex-col bg-background text-foreground"
     >
       <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       <style

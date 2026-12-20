@@ -25,11 +25,6 @@ export function ThemeModeToggle() {
 
   useEffect(() => {
     const root = document.documentElement;
-    if (theme.modePolicy === ThemeModePolicy.DARK_ONLY) {
-      root.classList.add('dark');
-      setIsDark(true);
-      return;
-    }
     if (theme.modePolicy === ThemeModePolicy.LIGHT_ONLY) {
       root.classList.remove('dark');
       setIsDark(false);
@@ -37,18 +32,22 @@ export function ThemeModeToggle() {
     }
 
     const saved = window.localStorage.getItem('openlms-color-mode');
+    const prefersSystemDark = window.matchMedia(
+      '(prefers-color-scheme: dark)',
+    ).matches;
     const prefersDark =
       saved === 'dark' ||
-      (!saved && theme.defaultMode === 'dark') ||
       (!saved &&
-        theme.defaultMode === 'system' &&
-        window.matchMedia('(prefers-color-scheme: dark)').matches);
+        (theme.modePolicy === ThemeModePolicy.DARK_ONLY
+          ? prefersSystemDark
+          : theme.defaultMode === 'dark' ||
+            (theme.defaultMode === 'system' && prefersSystemDark)));
 
     root.classList.toggle('dark', prefersDark);
     setIsDark(prefersDark);
   }, [theme.modePolicy, theme.defaultMode]);
 
-  if (theme.modePolicy !== ThemeModePolicy.USER_TOGGLE) {
+  if (theme.modePolicy === ThemeModePolicy.LIGHT_ONLY) {
     return null;
   }
 
