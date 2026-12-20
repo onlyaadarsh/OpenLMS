@@ -21,6 +21,8 @@ Final deployment checklist for:
 
 > **Important:** Because **Nginx** owns ports `80` and `443` on your VPS, do **not** start the `caddy` / `caddy-api` Docker containers.
 
+> **Container networking:** The web and API containers must share `openlms-internal`; server-rendered tenant pages resolve tenants through `API_INTERNAL_URL=http://api:4000`. Nginx continues to reach the web/API through their loopback-published ports.
+
 ---
 
 ## Phase 1: Prepare Secrets & External Services

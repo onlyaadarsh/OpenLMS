@@ -111,6 +111,8 @@ services:
       API_INTERNAL_URL: ${API_INTERNAL_URL:-http://api:4000}
       NEXT_PUBLIC_SAAS_LANDING_URL: ${NEXT_PUBLIC_SAAS_LANDING_URL:-https://classroot.in}
       NEXT_PUBLIC_SAAS_PRICING_URL: ${NEXT_PUBLIC_SAAS_PRICING_URL:-https://classroot.in/pricing}
+    networks:
+      - openlms-internal
 
   video-worker:
     profiles:
