@@ -375,25 +375,20 @@ export function LandingAppClient({
 
       <footer className="border-t border-slate-200 bg-white px-6 py-8">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 text-xs text-slate-500">
-          <p>ClassRoot · Managed White-Label Academies</p>
-          <div className="flex items-center gap-4">
+          <p>ClassRoot · A service by BILLIONLOGIC LAB</p>
+          <div className="flex flex-wrap items-center gap-4">
             <Link href="/pricing" className="hover:text-slate-800">
               Pricing &amp; Plans
             </Link>
-            <a
-              href={`${billing.openlmsDemoUrl}/login?mode=register`}
-              target="_blank"
-              rel="noreferrer"
-              className="hover:text-slate-800"
-            >
-              OpenLMS Open-Source Showcase
-            </a>
-            <a
-              href={`${billing.appConsoleUrl}/workspace`}
-              className="hover:text-slate-800"
-            >
-              Workspace Console
-            </a>
+            <Link href="/contact" className="hover:text-slate-800">
+              Contact Us
+            </Link>
+            <Link href="/terms" className="hover:text-slate-800">
+              Terms &amp; Conditions
+            </Link>
+            <Link href="/refunds" className="hover:text-slate-800">
+              Refunds &amp; Cancellations
+            </Link>
           </div>
         </div>
       </footer>

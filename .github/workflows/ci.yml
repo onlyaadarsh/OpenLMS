@@ -1,7 +1,6 @@
 name: OpenLMS Mandatory CI
 
 on:
-  push:
   pull_request:
   merge_group:
 
@@ -27,8 +26,8 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
-          cache: 'pnpm'
+          node-version: "22"
+          cache: "pnpm"
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -90,8 +89,8 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
-          cache: 'pnpm'
+          node-version: "22"
+          cache: "pnpm"
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -104,7 +103,7 @@ jobs:
 
       - name: Boot API + Web servers and execute E2E smoke suite
         env:
-          PORT: '4010'
+          PORT: "4010"
           MONGODB_URI: mongodb://127.0.0.1:27017/openlms_ci_smoke?directConnection=true
           REDIS_URL: redis://127.0.0.1:6379
           CLIENT_HOMEPAGE: http://localhost:3010

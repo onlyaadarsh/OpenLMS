@@ -439,6 +439,26 @@ export function DedicatedPricingClient({
         </section>
       </main>
 
+      <footer className="border-t border-slate-200 bg-white px-6 py-6">
+        <nav
+          aria-label="Policy links"
+          className="mx-auto flex max-w-6xl flex-wrap gap-x-5 gap-y-2 text-xs text-slate-500"
+        >
+          <Link href="/" className="hover:text-slate-800">
+            Home
+          </Link>
+          <Link href="/contact" className="hover:text-slate-800">
+            Contact Us
+          </Link>
+          <Link href="/terms" className="hover:text-slate-800">
+            Terms &amp; Conditions
+          </Link>
+          <Link href="/refunds" className="hover:text-slate-800">
+            Refunds &amp; Cancellations
+          </Link>
+        </nav>
+      </footer>
+
       <AuthCheckoutModal
         modalOpen={billing.modalOpen}
         setModalOpen={billing.setModalOpen}
