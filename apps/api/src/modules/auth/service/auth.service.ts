@@ -33,6 +33,7 @@ import { PlanCatalogService } from 'src/modules/platform-plans/plan-catalog.serv
 import { TenantService } from 'src/modules/tenant/tenant.service';
 import { UserRepository } from 'src/modules/user/repository/user.repository';
 import { UserService } from 'src/modules/user/service/user.service';
+import { MonthlyActiveStudentService } from 'src/modules/tenant/monthly-active-student.service';
 
 export interface RegisterPayload {
   firstName: string;
@@ -60,6 +61,8 @@ export class AuthService {
     @Optional() private readonly notificationService?: NotificationService,
     @Optional() private readonly cacheService?: CacheService,
     @Optional() private readonly planCatalogService?: PlanCatalogService,
+    @Optional()
+    private readonly monthlyActiveStudentService?: MonthlyActiveStudentService,
   ) {}
 
   async register(input: RegisterPayload, incomingHost?: string) {
@@ -110,6 +113,9 @@ export class AuthService {
     });
 
     await this.userService.storeToken(user.user_id, token);
+    if (activeTenantId && roles.includes(TenantRole.LEARNER)) {
+      await this.recordLearnerLogin(activeTenantId, String(user._id), roles);
+    }
 
     if (activeTenantId && this.notificationService) {
       const displayName =
@@ -188,6 +194,13 @@ export class AuthService {
       };
       const token = await this.signedPayload(payload);
       await this.userService.storeToken(user.user_id, token);
+      if (activeTenantId && roles.includes(TenantRole.LEARNER)) {
+        await this.recordLearnerLogin(
+          activeTenantId,
+          String(user._id),
+          roles,
+        );
+      }
 
       return {
         success: true,
@@ -495,6 +508,27 @@ export class AuthService {
       message:
         'Password has been reset successfully. You can now sign in with your new password.',
     };
+  }
+
+  async recordLearnerLogin(
+    tenantId: string,
+    userId: string,
+    roles: TenantRole[],
+  ): Promise<void> {
+    if (!roles.includes(TenantRole.LEARNER)) return;
+    try {
+      await this.monthlyActiveStudentService?.recordStudentLogin(
+        tenantId,
+        userId,
+      );
+    } catch (error) {
+      logger.error('Failed to record monthly active-student login', {
+        context: 'AuthService',
+        tenantId,
+        userId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 
   async signedPayload(payload: any) {

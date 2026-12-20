@@ -13,6 +13,7 @@ jest.mock('node:dns/promises', () => ({
 }));
 import {
   DomainType,
+  PLANS,
   TenantAccountType,
   TenantPlan,
   TenantRole,
@@ -32,7 +33,9 @@ describe('TenantService', () => {
 
   it('rejects reserved slugs and duplicate slugs', async () => {
     const tenantRepoMock: any = {
-      findBySlugLean: jest.fn().mockResolvedValue({ _id: new Types.ObjectId() }),
+      findBySlugLean: jest
+        .fn()
+        .mockResolvedValue({ _id: new Types.ObjectId() }),
     };
 
     const service = new TenantService(
@@ -410,15 +413,20 @@ describe('TenantService', () => {
       vercelMock,
     );
 
-    const ossDetails = await openSourceService.getTenantDetails(String(tenantId));
+    const ossDetails = await openSourceService.getTenantDetails(
+      String(tenantId),
+    );
     expect(ossDetails.providerMode).toBe('standard');
     expect(ossDetails.cnameTarget).toBe('edge.myacademy.org');
     expect(ossDetails.vercelEdgeRoutingEnabled).toBe(false);
 
-    const ossDomain = await openSourceService.addCustomDomain(String(tenantId), {
-      host: 'learn.acme.org',
-      isPrimary: false,
-    });
+    const ossDomain = await openSourceService.addCustomDomain(
+      String(tenantId),
+      {
+        host: 'learn.acme.org',
+        isPrimary: false,
+      },
+    );
     expect(ossDomain.providerMode).toBe('standard');
     expect(ossDomain.dnsInstructions.cnameTarget).toBe('edge.myacademy.org');
     expect(vercelMock.addDomainToProject).not.toHaveBeenCalled();
@@ -438,12 +446,16 @@ describe('TenantService', () => {
       vercelMock,
     );
 
-    const platDetails = await vercelEnabledService.getTenantDetails(String(tenantId));
+    const platDetails = await vercelEnabledService.getTenantDetails(
+      String(tenantId),
+    );
     expect(platDetails.providerMode).toBe('vercel');
     expect(platDetails.vercelEdgeRoutingEnabled).toBe(true);
 
     plan = TenantPlan.STARTER;
-    const starterDetails = await vercelEnabledService.getTenantDetails(String(tenantId));
+    const starterDetails = await vercelEnabledService.getTenantDetails(
+      String(tenantId),
+    );
     expect(starterDetails.providerMode).toBe('standard');
     expect(starterDetails.cnameTarget).toBe('vps.classroot.in');
 
@@ -467,5 +479,68 @@ describe('TenantService', () => {
         isPrimary: false,
       }),
     ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('does not expose paid student packs after the account subscription expires', async () => {
+    const ownerId = new Types.ObjectId().toHexString();
+    const tenantId = new Types.ObjectId();
+    const expiredAt = new Date(Date.now() - 1000);
+    const service = new TenantService(
+      {
+        findByOwnerAllLean: jest
+          .fn()
+          .mockResolvedValue([
+            { _id: tenantId, name: 'Academy', slug: 'academy' },
+          ]),
+        countCoursesByTenant: jest.fn().mockResolvedValue(0),
+        countVideosByTenant: jest.fn().mockResolvedValue(0),
+      } as any,
+      { listUserMemberships: jest.fn().mockResolvedValue([]) } as any,
+      {} as any,
+      cacheService,
+      new ConfigService({}),
+      undefined,
+      undefined,
+      {
+        findByIdLean: jest.fn().mockResolvedValue({
+          _id: ownerId,
+          entitled_plan: TenantPlan.PRO,
+          entitled_plan_expires_at: new Date(Date.now() + 86400000),
+        }),
+      } as any,
+      {
+        getDefaultPlanKey: jest.fn().mockResolvedValue('free'),
+        getPlanEntitlements: jest
+          .fn()
+          .mockImplementation(
+            async (plan: keyof typeof PLANS) => PLANS[plan] ?? PLANS.free,
+          ),
+      } as any,
+      {
+        findByOwner: jest.fn().mockResolvedValue({
+          status: 'active',
+          plan_id: 'pro',
+          billing_cycle: 'annual',
+          extra_student_packs: 3,
+          current_period_start: new Date(Date.now() - 86400000),
+          current_period_end: expiredAt,
+        }),
+      } as any,
+      {
+        getUsage: jest.fn().mockResolvedValue({
+          used: 0,
+          quotaWarningLevel: 0,
+        }),
+      } as any,
+    );
+
+    const result = await service.getWorkspaceQuotas(ownerId);
+
+    expect(result.subscription).toMatchObject({
+      planId: 'free',
+      status: 'expired',
+      extraStudentPacks: 0,
+    });
+    expect(result.academies[0].activeStudentsMax).toBe(25);
   });
 });

@@ -177,7 +177,9 @@ describe('Plan entitlements & tiered routing', () => {
       isPrimary: false,
     });
     expect(starterDomain.providerMode).toBe('cloudflare');
-    expect(starterDomain.dnsInstructions.cnameTarget).toBe('cname.classroot.in');
+    expect(starterDomain.dnsInstructions.cnameTarget).toBe(
+      'cname.classroot.in',
+    );
     expect(cloudflareMock.addCustomHostname).toHaveBeenCalledWith(
       'learn.starter.in',
     );
@@ -225,7 +227,11 @@ describe('Plan entitlements & tiered routing', () => {
     const service = new TenantService(
       tenantRepo,
       { ensureMembership: jest.fn(async () => undefined) } as any,
-      { provisionDefaultTheme: jest.fn(async () => ({ _id: new Types.ObjectId() })) } as any,
+      {
+        provisionDefaultTheme: jest.fn(async () => ({
+          _id: new Types.ObjectId(),
+        })),
+      } as any,
       cacheService,
       new ConfigService({
         PLATFORM_BASE_DOMAIN: 'classroot.in',
@@ -247,7 +253,7 @@ describe('Plan entitlements & tiered routing', () => {
       },
     );
 
-    expect(createdTenantPayload.plan).toBe(TenantPlan.DEMO);
+    expect(createdTenantPayload.plan).toBe(TenantPlan.FREE);
   });
 
   it('inherits user entitled_plan on createTenant when creating from SaaS onboarding', async () => {
@@ -280,7 +286,11 @@ describe('Plan entitlements & tiered routing', () => {
     const service = new TenantService(
       tenantRepo,
       { ensureMembership: jest.fn(async () => undefined) } as any,
-      { provisionDefaultTheme: jest.fn(async () => ({ _id: new Types.ObjectId() })) } as any,
+      {
+        provisionDefaultTheme: jest.fn(async () => ({
+          _id: new Types.ObjectId(),
+        })),
+      } as any,
       cacheService,
       new ConfigService({
         PLATFORM_BASE_DOMAIN: 'classroot.in',
@@ -310,7 +320,11 @@ describe('Plan entitlements & tiered routing', () => {
 
   it('enforces maxAcademies per account (Starter=1, Pro=2, Platinum=3) when creating workspaces', async () => {
     const ownerId = new Types.ObjectId().toHexString();
-    const cases: Array<{ plan: TenantPlan; ownedCount: number; shouldThrow: boolean }> = [
+    const cases: Array<{
+      plan: TenantPlan;
+      ownedCount: number;
+      shouldThrow: boolean;
+    }> = [
       { plan: TenantPlan.DEMO, ownedCount: 1, shouldThrow: true },
       { plan: TenantPlan.STARTER, ownedCount: 1, shouldThrow: true },
       { plan: TenantPlan.PRO, ownedCount: 1, shouldThrow: false },
@@ -335,7 +349,11 @@ describe('Plan entitlements & tiered routing', () => {
           saveTenant: jest.fn(async (d: any) => d),
         } as any,
         { ensureMembership: jest.fn(async () => undefined) } as any,
-        { provisionDefaultTheme: jest.fn(async () => ({ _id: new Types.ObjectId() })) } as any,
+        {
+          provisionDefaultTheme: jest.fn(async () => ({
+            _id: new Types.ObjectId(),
+          })),
+        } as any,
         cacheService,
         new ConfigService({
           PLATFORM_BASE_DOMAIN: 'classroot.in',
@@ -439,7 +457,9 @@ describe('Plan entitlements & tiered routing', () => {
     );
 
     // 1. Downgrade Platinum (3) -> Starter (1): oldest stays active, #2 & #3 pause
-    await service.reconcileOwnerWorkspaces(ownerId, { plan: TenantPlan.STARTER });
+    await service.reconcileOwnerWorkspaces(ownerId, {
+      plan: TenantPlan.STARTER,
+    });
     expect(docs[0].status).toBe(TenantStatus.ACTIVE);
     expect(docs[0].suspended_reason).toBeUndefined();
     expect(docs[1].status).toBe(TenantStatus.SUSPENDED);
@@ -457,7 +477,9 @@ describe('Plan entitlements & tiered routing', () => {
 
     // 3. Upgrade back to Platinum (3): all 3 reactivate automatically
     ownerEntitledPlan = TenantPlan.PLATINUM;
-    await service.reconcileOwnerWorkspaces(ownerId, { plan: TenantPlan.PLATINUM });
+    await service.reconcileOwnerWorkspaces(ownerId, {
+      plan: TenantPlan.PLATINUM,
+    });
     expect(docs.every((d) => d.status === TenantStatus.ACTIVE)).toBe(true);
     expect(docs.every((d) => d.suspended_reason === undefined)).toBe(true);
   });
@@ -513,7 +535,11 @@ describe('Plan entitlements & tiered routing', () => {
     const service = new TenantService(
       tenantRepoMock,
       { ensureMembership: jest.fn() } as any,
-      { provisionDefaultTheme: jest.fn().mockResolvedValue({ _id: new Types.ObjectId() }) } as any,
+      {
+        provisionDefaultTheme: jest
+          .fn()
+          .mockResolvedValue({ _id: new Types.ObjectId() }),
+      } as any,
       cacheService,
       new ConfigService({
         PLATFORM_BASE_DOMAIN: 'openlms.local',

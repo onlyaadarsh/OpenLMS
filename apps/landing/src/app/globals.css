@@ -9,3 +9,24 @@
 html {
   scroll-behavior: smooth;
 }
+
+@keyframes billing-price-enter {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.billing-price-enter {
+  animation: billing-price-enter 240ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .billing-price-enter {
+    animation: none;
+  }
+}

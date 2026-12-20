@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { forwardRef, Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { CredentialEncryptionService } from 'src/modules/payment/security/credential-encryption.service';
 import { StorageModule } from 'src/modules/storage/storage.module';
@@ -21,7 +21,7 @@ import {
     ]),
     ThemeModule,
     StorageModule,
-    TenantModule,
+    forwardRef(() => TenantModule),
   ],
   controllers: [NotificationController],
   providers: [

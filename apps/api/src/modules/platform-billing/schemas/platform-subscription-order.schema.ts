@@ -23,6 +23,12 @@ export class PlatformSubscriptionOrder {
   })
   target_plan: string;
 
+  @Prop({ type: String, enum: ['monthly', 'annual'], default: 'monthly' })
+  billing_cycle: 'monthly' | 'annual';
+
+  @Prop({ type: Number, min: 0, default: 0 })
+  extra_student_packs: number;
+
   @Prop({ type: String })
   academy_name?: string;
 
@@ -46,6 +52,12 @@ export class PlatformSubscriptionOrder {
 
   @Prop({ type: Number, required: true })
   amount: number;
+
+  @Prop({ type: Number, required: true, min: 0, default: 0 })
+  base_amount: number;
+
+  @Prop({ type: Number, required: true, min: 0, default: 0 })
+  gst_amount: number;
 
   @Prop({ type: Number, required: true })
   amount_minor: number;

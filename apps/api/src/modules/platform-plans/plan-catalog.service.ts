@@ -5,6 +5,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Model } from 'mongoose';
 import {
+  PLANS,
   PLAN_ENTITLEMENTS,
   PlanEntitlements,
   PlatformPlansConfigSchema,
@@ -76,12 +77,7 @@ export class PlanCatalogService implements OnModuleInit {
   }
 
   private getBuiltInDefaultPlans(): PlanEntitlements[] {
-    return [
-      PLAN_ENTITLEMENTS[TenantPlan.DEMO],
-      PLAN_ENTITLEMENTS[TenantPlan.STARTER],
-      PLAN_ENTITLEMENTS[TenantPlan.PRO],
-      PLAN_ENTITLEMENTS[TenantPlan.PLATINUM],
-    ];
+    return Object.values(PLANS);
   }
 
   loadConfiguredPlans(): {
@@ -102,7 +98,18 @@ export class PlanCatalogService implements OnModuleInit {
     const parsedJson = JSON.parse(rawText) as unknown;
     const validated = PlatformPlansConfigSchema.parse(parsedJson);
     const seen = new Set<string>();
-    const plans: PlanEntitlements[] = validated.plans.map((item, idx) => {
+    const canonicalIds = new Set([
+      'free',
+      'demo',
+      'starter',
+      'pro',
+      'scale',
+      'platinum',
+      'enterprise',
+    ]);
+    const customPlans: PlanEntitlements[] = validated.plans
+      .filter((item) => !canonicalIds.has(normalizePlanKey(item.plan)))
+      .map((item, idx) => {
       const normalizedKey = normalizePlanKey(item.plan);
       if (seen.has(normalizedKey)) {
         throw new Error(`Duplicate plan key "${normalizedKey}" in ${filePath}`);
@@ -118,18 +125,31 @@ export class PlanCatalogService implements OnModuleInit {
         isPublic: item.isPublic ?? true,
         isActive: item.isActive ?? true,
         monthlyPriceInr: item.monthlyPriceInr,
+        annualPriceInr:
+          item.annualPriceInr ?? Math.round(item.monthlyPriceInr * 10),
         monthlyPriceUsd: item.monthlyPriceUsd,
         maxAcademies: item.maxAcademies,
-        maxCourses: item.maxCourses,
-        maxVideos: item.maxVideos,
-        maxVideoBytes: item.maxVideoBytes,
+        maxCourses: item.maxCoursesPerAcademy ?? item.maxCourses,
+        maxCoursesPerAcademy: item.maxCoursesPerAcademy ?? item.maxCourses,
+        maxActiveStudentsPerMonth: item.maxActiveStudentsPerMonth ?? 25,
+        maxVideos: item.maxHostedVideosPerAcademy ?? item.maxVideos,
+        maxHostedVideosPerAcademy:
+          item.maxHostedVideosPerAcademy ?? item.maxVideos,
+        maxVideoBytes: item.maxVideoFileSizeBytes ?? item.maxVideoBytes,
+        maxVideoFileSizeBytes:
+          item.maxVideoFileSizeBytes ?? item.maxVideoBytes,
+        commissionPercent: 0,
         customDomains: item.customDomains,
         edgeHosting: item.edgeHosting,
         customAuthProviders: item.customAuthProviders ?? true,
         hostingTarget: item.hostingTarget,
         features: item.features,
+        featureFlags:
+          item.featureFlags ??
+          PLANS.free.featureFlags,
       };
     });
+    const plans = [...this.getBuiltInDefaultPlans(), ...customPlans];
 
     return { source: 'config_file', configPath: filePath, plans };
   }
@@ -145,22 +165,39 @@ export class PlanCatalogService implements OnModuleInit {
       isPublic: doc.is_public !== false,
       isActive: doc.is_active !== false,
       monthlyPriceInr: Number(doc.monthly_price_inr ?? 0),
+      annualPriceInr: Number(
+        doc.annual_price_inr ?? Number(doc.monthly_price_inr ?? 0) * 10,
+      ),
       monthlyPriceUsd: Number(doc.monthly_price_usd ?? 0),
       maxAcademies: Number(doc.max_academies ?? 1),
       maxCourses:
         doc.max_courses === null || doc.max_courses === undefined
           ? null
           : Number(doc.max_courses),
+      maxCoursesPerAcademy:
+        doc.max_courses === null || doc.max_courses === undefined
+          ? null
+          : Number(doc.max_courses),
+      maxActiveStudentsPerMonth: Number(doc.max_active_students_per_month ?? 25),
       maxVideos:
         doc.max_videos === null || doc.max_videos === undefined
           ? null
           : Number(doc.max_videos),
+      maxHostedVideosPerAcademy:
+        doc.max_videos === null || doc.max_videos === undefined
+          ? null
+          : Number(doc.max_videos),
       maxVideoBytes: Number(doc.max_video_bytes ?? 100 * 1024 * 1024),
+      maxVideoFileSizeBytes: Number(
+        doc.max_video_bytes ?? 100 * 1024 * 1024,
+      ),
+      commissionPercent: 0,
       customDomains: Boolean(doc.custom_domains),
       edgeHosting: Boolean(doc.edge_hosting),
       customAuthProviders: doc.custom_auth_providers !== false,
       hostingTarget: doc.hosting_target === 'vercel' ? 'vercel' : 'vps',
       features: Array.isArray(doc.features) ? doc.features.map(String) : [],
+      featureFlags: doc.feature_flags || PLANS.free.featureFlags,
     };
   }
 
@@ -189,8 +226,10 @@ export class PlanCatalogService implements OnModuleInit {
             is_public: plan.isPublic !== false,
             is_active: plan.isActive !== false,
             monthly_price_inr: plan.monthlyPriceInr,
+            annual_price_inr: plan.annualPriceInr,
             monthly_price_usd: plan.monthlyPriceUsd,
             max_academies: plan.maxAcademies,
+            max_active_students_per_month: plan.maxActiveStudentsPerMonth,
             max_courses: plan.maxCourses,
             max_videos: plan.maxVideos,
             max_video_bytes: plan.maxVideoBytes,
@@ -199,6 +238,7 @@ export class PlanCatalogService implements OnModuleInit {
             custom_auth_providers: plan.customAuthProviders !== false,
             hosting_target: plan.hostingTarget,
             features: plan.features,
+            feature_flags: plan.featureFlags,
             source,
             synced_at: now,
           },
@@ -276,7 +316,7 @@ export class PlanCatalogService implements OnModuleInit {
     const catalog = await this.listCatalog();
     return (
       catalog.find((p) => p.isDefault) ||
-      catalog.find((p) => p.plan === TenantPlan.DEMO) ||
+      catalog.find((p) => p.plan === TenantPlan.FREE) ||
       catalog[0] ||
       getStaticPlanEntitlements(TenantPlan.DEMO)
     );

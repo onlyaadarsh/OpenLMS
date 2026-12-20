@@ -23,10 +23,10 @@ describe('PlatformBillingService', () => {
 
     const catalog = await service.listPlans();
     expect(catalog.plans.map((p) => p.plan)).toEqual([
-      TenantPlan.DEMO,
+      TenantPlan.FREE,
       TenantPlan.STARTER,
       TenantPlan.PRO,
-      TenantPlan.PLATINUM,
+      TenantPlan.SCALE,
     ]);
 
     await expect(

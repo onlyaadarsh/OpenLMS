@@ -10,6 +10,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
+import { BillingCycleToggle } from '@/components/BillingCycleToggle';
 import {
   TenantPlan,
   normalizePlanKey,
@@ -31,6 +32,9 @@ export function DedicatedPricingClient({
   initialPlans?: PlanEntitlements[];
 }) {
   const billing = useSaasBilling(initialPlans);
+  const [billingCycle, setBillingCycle] = React.useState<'monthly' | 'annual'>(
+    'monthly',
+  );
   const activeCanonicalPlan = normalizePlanKey(billing.entitledPlan);
   const currentEntitlements =
     billing.accountEntitlements ||
@@ -121,11 +125,20 @@ export function DedicatedPricingClient({
           </h1>
           <p className="text-sm leading-relaxed text-slate-600">
             Plans apply to your entire ClassRoot account—upgrading unlocks higher
-            limits, additional academy workspaces, custom domains, and Vercel Edge
-            CDN routing across every academy you own. Paid plans are billed
-            monthly in Indian Rupees (INR).
+            limits, additional academies, and custom domains across every academy
+            you own.
           </p>
         </div>
+
+        <section className="rounded-2xl border border-slate-200 bg-white p-5">
+          <div>
+            <p className="font-semibold text-slate-900">0% commission</p>
+            <p className="mt-1 text-sm text-slate-600">
+              Connect your own Razorpay, Cashfree, or Stripe account and keep
+              your course earnings.
+            </p>
+          </div>
+        </section>
 
         {/* Active Account Plan & Benefits Summary */}
         <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -172,7 +185,7 @@ export function DedicatedPricingClient({
                     </span>
                   </div>
                   <div className="rounded-xl border border-slate-100 bg-slate-50 px-3.5 py-2.5 text-xs">
-                    <span className="text-slate-500">HLS Videos &amp; Size: </span>
+                    <span className="text-slate-500">Hosted Videos &amp; Size: </span>
                     <span className="font-semibold text-slate-900">
                       {currentEntitlements.maxVideos ?? 'Unlimited'} videos ·{' '}
                       {formatMaxMbOrGb(currentEntitlements.maxVideoBytes)} max
@@ -181,11 +194,9 @@ export function DedicatedPricingClient({
                   <div className="rounded-xl border border-slate-100 bg-slate-50 px-3.5 py-2.5 text-xs">
                     <span className="text-slate-500">Domains &amp; Delivery: </span>
                     <span className="font-semibold text-slate-900">
-                      {currentEntitlements.edgeHosting
-                        ? 'Edge CDN + Custom Domains'
-                        : currentEntitlements.customDomains
-                          ? 'Custom Domains Enabled'
-                          : 'Shared Sandbox Subdomain'}
+                      {currentEntitlements.customDomains
+                        ? 'Custom domain with automatic SSL'
+                        : 'Free academy address'}
                     </span>
                   </div>
                 </div>
@@ -223,13 +234,52 @@ export function DedicatedPricingClient({
           )}
         </section>
 
+        <section className="grid gap-4 md:grid-cols-2">
+          <div className="rounded-2xl border border-slate-200 bg-white p-6">
+            <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
+              Open source
+            </p>
+            <h2 className="mt-2 text-xl font-bold text-slate-900">
+              Self-Hosted — ₹0
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-slate-600">
+              Download ClassRoot and run it on your own servers. The software
+              is free; you manage your own hosting.
+            </p>
+          </div>
+          <div className="rounded-2xl border border-indigo-200 bg-indigo-50/60 p-6">
+            <p className="text-xs font-bold uppercase tracking-wide text-indigo-700">
+              Add-on
+            </p>
+            <h2 className="mt-2 text-xl font-bold text-slate-900">
+              Need more students?
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-slate-700">
+              Add +1,000 active students for ₹999/month.
+            </p>
+          </div>
+        </section>
+
         {/* Plan Comparison & Upgrade Cards */}
+        <div className="mb-5 flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="font-bold text-slate-900">Choose your plan</h2>
+            <p className="mt-1 text-xs text-slate-500">
+              Switch billing anytime. Annual plans cost 10 months’ price.
+            </p>
+          </div>
+          <BillingCycleToggle
+            value={billingCycle}
+            onChange={setBillingCycle}
+          />
+        </div>
+
         <section className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
           {billing.plans.map((plan) => {
             const planRank = getPlanRank(plan.plan, billing.plans);
             const isDemo = Boolean(
               plan.isDefault ||
-                plan.plan === TenantPlan.DEMO ||
+                plan.plan === TenantPlan.FREE ||
                 (plan.monthlyPriceInr === 0 && plan.monthlyPriceUsd === 0),
             );
             const isPopular = Boolean(
@@ -281,15 +331,32 @@ export function DedicatedPricingClient({
                   </p>
 
                   <div className="mt-5 flex items-baseline gap-1">
-                    <span className="text-3xl font-extrabold text-slate-900">
-                      {plan.monthlyPriceInr === 0
+                    <span
+                      key={`${plan.plan}-${billingCycle}`}
+                      className="billing-price-enter text-3xl font-extrabold text-slate-900"
+                    >
+                      {(billingCycle === 'annual'
+                        ? plan.annualPriceInr
+                        : plan.monthlyPriceInr) === 0
                         ? '₹0'
-                        : `₹${plan.monthlyPriceInr.toLocaleString('en-IN')}`}
+                        : `₹${(billingCycle === 'annual'
+                            ? plan.annualPriceInr
+                            : plan.monthlyPriceInr
+                          ).toLocaleString('en-IN')}`}
                     </span>
                     <span className="text-xs text-slate-500">
-                      {plan.monthlyPriceInr === 0 ? 'forever' : '/month'}
+                      {plan.monthlyPriceInr === 0
+                        ? 'forever'
+                        : billingCycle === 'annual'
+                          ? '/year'
+                          : '/month'}
                     </span>
                   </div>
+                  {plan.monthlyPriceInr > 0 ? (
+                    <p className="mt-1 text-xs font-medium text-slate-500">
+                      + 18% GST
+                    </p>
+                  ) : null}
 
                   <div className="mt-4 rounded-xl bg-slate-50 px-3 py-2 text-[11px] font-medium text-slate-700">
                     Max {plan.maxAcademies}{' '}
@@ -346,12 +413,14 @@ export function DedicatedPricingClient({
                       href={`${billing.appConsoleUrl}/login?mode=register`}
                       className="inline-flex w-full items-center justify-center rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50"
                     >
-                      Try Demo Sandbox
+                      Start for free
                     </a>
                   ) : (
                     <button
                       type="button"
-                      onClick={() => billing.handlePlanSelect(plan)}
+                      onClick={() =>
+                        billing.handlePlanSelect(plan, billingCycle)
+                      }
                       className={`w-full rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors ${
                         isPopular
                           ? 'bg-indigo-600 text-white hover:bg-indigo-700'
@@ -395,6 +464,7 @@ export function DedicatedPricingClient({
         setModalOpen={billing.setModalOpen}
         actor={billing.actor}
         pendingPlan={billing.pendingPlan}
+        billingCycle={billing.pendingBillingCycle}
         authMode={billing.authMode}
         setAuthMode={billing.setAuthMode}
         firstName={billing.firstName}

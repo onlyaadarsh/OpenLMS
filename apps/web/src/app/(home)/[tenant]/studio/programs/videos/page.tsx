@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  getPlanEntitlements,
   VideoProcessingStatus,
   type VideoAssetSummary,
 } from '@openlms/types';
@@ -50,12 +51,14 @@ import {
   formatDurationClock,
   getVideoStatusLabel,
   isVideoProcessingActive,
+  isWithinVideoSizeLimit,
   type MultipartUploadProgress,
   uploadVideoMultipart,
 } from '@/lib/client/video-upload';
 
 export default function StudioVideoLibraryPage() {
   const { tenant } = useTenantContext();
+  const planLabel = getPlanEntitlements(tenant.plan).label;
   const {
     videoLimitReached,
     maxVideoBytes,
@@ -124,10 +127,9 @@ export default function StudioVideoLibraryPage() {
       );
       return;
     }
-    if (maxVideoBytes && file.size > maxVideoBytes) {
-      const maxMb = Math.round(maxVideoBytes / (1024 * 1024));
+    if (!isWithinVideoSizeLimit(file.size, maxVideoBytes)) {
       setError(
-        `File exceeds the ${maxMb} MB per-video limit on your current plan. Upgrade to upload larger videos.`,
+        `Your ${planLabel || 'current'} plan allows videos up to ${formatByteSize(maxVideoBytes)} each. Please compress this video, use an unlisted YouTube link, or upgrade your plan.`,
       );
       return;
     }
@@ -263,13 +265,11 @@ export default function StudioVideoLibraryPage() {
         <div className="flex items-center gap-2">
           <Film className="h-5 w-5 text-primary" />
           <h1 className="font-heading text-2xl font-bold text-foreground">
-            Video Library &amp; HLS Streaming
+            Video Library
           </h1>
         </div>
         <p className="mt-1 text-sm text-muted-foreground">
-          Upload raw videos once; our transcoding worker automatically creates
-          adaptive bitrate (ABR) HLS streams (1080p, 720p, 480p, 360p) ready to
-          embed in any course lesson.
+          Add videos to your academy library or use an unlisted YouTube link.
         </p>
       </div>
 
@@ -291,8 +291,10 @@ export default function StudioVideoLibraryPage() {
         <CardHeader>
           <CardTitle className="text-base">Upload Source Video</CardTitle>
           <CardDescription>
-            Supports MP4, MOV, WebM, and MKV up to 5 GB via resumable chunked
-            upload.
+            {maxVideoBytes
+              ? `Max ${formatByteSize(maxVideoBytes)} per video on ${planLabel || 'your plan'}.`
+              : 'Choose a video to add it to your academy library.'}{' '}
+            Unlimited YouTube links.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">

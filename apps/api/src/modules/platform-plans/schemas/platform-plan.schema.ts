@@ -40,11 +40,17 @@ export class PlatformPlanRecord {
   @Prop({ type: Number, required: true, min: 0 })
   monthly_price_inr: number;
 
+  @Prop({ type: Number, required: true, min: 0, default: 0 })
+  annual_price_inr: number;
+
   @Prop({ type: Number, required: true, min: 0 })
   monthly_price_usd: number;
 
   @Prop({ type: Number, required: true, min: 1 })
   max_academies: number;
+
+  @Prop({ type: Number, required: true, min: 1, default: 25 })
+  max_active_students_per_month: number;
 
   @Prop({ type: Number, default: null })
   max_courses: number | null;
@@ -69,6 +75,9 @@ export class PlatformPlanRecord {
 
   @Prop({ type: [String], default: [] })
   features: string[];
+
+  @Prop({ type: Object, default: {} })
+  feature_flags: Record<string, boolean>;
 
   @Prop({
     type: String,

@@ -3,6 +3,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { PaymentModule } from 'src/modules/payment/payment.module';
 import { TenantModule } from 'src/modules/tenant/tenant.module';
 import { UserModule } from 'src/modules/user/user.module';
+import { SubscriptionModule } from 'src/modules/subscription/subscription.module';
 import { PlatformBillingController } from './platform-billing.controller';
 import { PlatformBillingService } from './platform-billing.service';
 import {
@@ -21,6 +22,7 @@ import {
     PaymentModule,
     TenantModule,
     UserModule,
+    SubscriptionModule,
   ],
   controllers: [PlatformBillingController],
   providers: [PlatformBillingService],

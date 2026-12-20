@@ -137,6 +137,20 @@ export function buildBrandedTransactionalEmail(
       ctaHref = targetUrl;
       break;
     }
+    case EmailTemplateType.ACTIVE_STUDENT_QUOTA_WARNING: {
+      const safeUsage = escapeHtml(input.amountLabel || '');
+      const level = safeUsage.startsWith('100%') ? 'limit reached' : '80% used';
+      subject = `[${brandName}] Your academy has ${level} its monthly student allowance`;
+      heading = `Monthly student allowance update`;
+      bodyParagraphs = [
+        `Hi ${safeName},`,
+        `Your academy has reached <strong>${safeUsage}</strong> of its monthly active-student allowance.`,
+        `Students can continue learning. Review your plan or add more active students from the Workspace Console.`,
+      ];
+      ctaLabel = 'Review your plan';
+      ctaHref = `${safeOrigin}/workspace`;
+      break;
+    }
     case EmailTemplateType.WELCOME:
     default: {
       subject = `Welcome to ${brandName}`;

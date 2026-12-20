@@ -1,4 +1,12 @@
 import { z } from 'zod';
+import { PLANS } from './plans';
+import type {
+  CanonicalTenantPlanId,
+  PlanEntitlements,
+} from './plans';
+
+export { PLANS, ADDITIONAL_STUDENT_PACK } from './plans';
+export type { CanonicalTenantPlanId, PlanEntitlements, PlanFeatureFlags } from './plans';
 
 export enum TenantAccountType {
   INDIVIDUAL = 'individual',
@@ -11,156 +19,33 @@ export enum TenantPlan {
   STARTER = 'starter',
   PRO = 'pro',
   PLATINUM = 'platinum',
+  SCALE = 'scale',
   ENTERPRISE = 'enterprise',
 }
 
-export type CanonicalTenantPlan =
-  | TenantPlan.DEMO
-  | TenantPlan.STARTER
-  | TenantPlan.PRO
-  | TenantPlan.PLATINUM;
+export type CanonicalTenantPlan = CanonicalTenantPlanId;
 
 export type TenantEdgeHostingTarget = 'vps' | 'vercel';
 
-export interface PlanEntitlements {
-  plan: string;
-  label: string;
-  tagline: string;
-  rank?: number;
-  badgeText?: string;
-  isDefault?: boolean;
-  isPublic?: boolean;
-  isActive?: boolean;
-  monthlyPriceInr: number;
-  monthlyPriceUsd: number;
-  maxAcademies: number;
-  maxCourses: number | null;
-  maxVideos: number | null;
-  maxVideoBytes: number;
-  customDomains: boolean;
-  edgeHosting: boolean;
-  customAuthProviders?: boolean;
-  hostingTarget: TenantEdgeHostingTarget;
-  features: string[];
-}
-
-export const PLAN_ENTITLEMENTS: Record<CanonicalTenantPlan, PlanEntitlements> = {
-  [TenantPlan.DEMO]: {
-    plan: TenantPlan.DEMO,
-    label: 'Demo Sandbox',
-    tagline: 'Explore OpenLMS live with a 1-course showcase academy.',
-    rank: 0,
-    isDefault: true,
-    isPublic: true,
-    isActive: true,
-    monthlyPriceInr: 0,
-    monthlyPriceUsd: 0,
-    maxAcademies: 1,
-    maxCourses: 1,
-    maxVideos: 5,
-    maxVideoBytes: 100 * 1024 * 1024,
-    customDomains: false,
-    edgeHosting: false,
-    customAuthProviders: false,
-    hostingTarget: 'vps',
-    features: [
-      'Up to 1 demo academy workspace',
-      'Up to 1 course in Studio',
-      'Up to 5 HLS-transcoded videos (max 100 MB each)',
-      'Theme Customizer & Storefront Preview',
-      'Shared OpenLMS / Demo subdomain',
-    ],
-  },
-  [TenantPlan.STARTER]: {
-    plan: TenantPlan.STARTER,
-    label: 'Starter',
-    tagline: 'Launch a live monetized academy on dedicated VPS infrastructure.',
-    rank: 1,
-    isDefault: false,
-    isPublic: true,
-    isActive: true,
-    monthlyPriceInr: 999,
-    monthlyPriceUsd: 12,
-    maxAcademies: 1,
-    maxCourses: 10,
-    maxVideos: 50,
-    maxVideoBytes: 2 * 1024 * 1024 * 1024,
-    customDomains: true,
-    edgeHosting: false,
-    customAuthProviders: true,
-    hostingTarget: 'vps',
-    features: [
-      'Up to 1 academy workspace',
-      'Up to 10 published courses',
-      'Up to 50 HLS videos (max 2 GB each)',
-      'White-label custom domain (Cloudflare for SaaS)',
-      'Cashfree / Razorpay / Stripe course checkout',
-    ],
-  },
-  [TenantPlan.PRO]: {
-    plan: TenantPlan.PRO,
-    label: 'Pro',
-    tagline: 'Global Vercel Edge frontend routing for growing academies.',
-    rank: 2,
-    badgeText: 'Popular',
-    isDefault: false,
-    isPublic: true,
-    isActive: true,
-    monthlyPriceInr: 2999,
-    monthlyPriceUsd: 39,
-    maxAcademies: 2,
-    maxCourses: 50,
-    maxVideos: 250,
-    maxVideoBytes: 5 * 1024 * 1024 * 1024,
-    customDomains: true,
-    edgeHosting: true,
-    customAuthProviders: true,
-    hostingTarget: 'vercel',
-    features: [
-      'Up to 2 academy workspaces',
-      'Up to 50 published courses',
-      'Up to 250 HLS videos (max 5 GB each)',
-      'Vercel Edge subdomain + custom domain CDN',
-      'BYOK AI Study Tutor & Curriculum Copilot',
-    ],
-  },
-  [TenantPlan.PLATINUM]: {
-    plan: TenantPlan.PLATINUM,
-    label: 'Platinum',
-    tagline: 'Unlimited courses, videos, and dedicated Vercel Edge delivery.',
-    rank: 3,
-    isDefault: false,
-    isPublic: true,
-    isActive: true,
-    monthlyPriceInr: 6999,
-    monthlyPriceUsd: 89,
-    maxAcademies: 3,
-    maxCourses: null,
-    maxVideos: null,
-    maxVideoBytes: 5 * 1024 * 1024 * 1024,
-    customDomains: true,
-    edgeHosting: true,
-    customAuthProviders: true,
-    hostingTarget: 'vercel',
-    features: [
-      'Up to 3 academy workspaces',
-      'Unlimited courses & HLS video library (up to 5 GB per file)',
-      'Priority Vercel Edge frontend delivery (<slug>.classroot.in + custom domain)',
-      'Full AI Study Tutor, Certificates, SCORM & Webhooks',
-      'Dedicated tenant domain automation',
-    ],
-  },
+export const PLAN_ENTITLEMENTS: Record<string, PlanEntitlements> = {
+  ...PLANS,
+  [TenantPlan.DEMO]: PLANS.free,
+  [TenantPlan.PLATINUM]: PLANS.scale,
+  [TenantPlan.ENTERPRISE]: PLANS.scale,
 };
 
 export function normalizePlanKey(plan?: string | null): string {
   const cleaned = String(plan || '')
     .trim()
     .toLowerCase();
-  if (!cleaned || cleaned === TenantPlan.FREE) {
-    return TenantPlan.DEMO;
+  if (!cleaned || cleaned === TenantPlan.FREE || cleaned === TenantPlan.DEMO) {
+    return TenantPlan.FREE;
   }
-  if (cleaned === TenantPlan.ENTERPRISE) {
-    return TenantPlan.PLATINUM;
+  if (
+    cleaned === TenantPlan.ENTERPRISE ||
+    cleaned === TenantPlan.PLATINUM
+  ) {
+    return TenantPlan.SCALE;
   }
   return cleaned;
 }
@@ -168,18 +53,17 @@ export function normalizePlanKey(plan?: string | null): string {
 export function normalizeTenantPlan(
   plan?: string | TenantPlan | null,
 ): CanonicalTenantPlan {
-  switch (String(plan || '').toLowerCase()) {
+  switch (normalizePlanKey(plan)) {
+    case TenantPlan.FREE:
+      return TenantPlan.FREE;
     case TenantPlan.STARTER:
       return TenantPlan.STARTER;
     case TenantPlan.PRO:
       return TenantPlan.PRO;
-    case TenantPlan.PLATINUM:
-    case TenantPlan.ENTERPRISE:
-      return TenantPlan.PLATINUM;
-    case TenantPlan.FREE:
-    case TenantPlan.DEMO:
+    case TenantPlan.SCALE:
+      return TenantPlan.SCALE;
     default:
-      return TenantPlan.DEMO;
+      return TenantPlan.FREE;
   }
 }
 
@@ -268,16 +152,32 @@ export const PlatformPlanDefinitionSchema = z.object({
   isPublic: z.boolean().optional().default(true),
   isActive: z.boolean().optional().default(true),
   monthlyPriceInr: z.number().min(0),
+  annualPriceInr: z.number().min(0).optional(),
   monthlyPriceUsd: z.number().min(0),
   maxAcademies: z.number().int().min(1),
+  maxCoursesPerAcademy: z.number().int().min(1).nullable().optional(),
   maxCourses: z.number().int().min(1).nullable(),
+  maxActiveStudentsPerMonth: z.number().int().min(1).optional(),
+  maxHostedVideosPerAcademy: z.number().int().min(1).nullable().optional(),
   maxVideos: z.number().int().min(1).nullable(),
+  maxVideoFileSizeBytes: z.number().int().min(1024 * 1024).optional(),
   maxVideoBytes: z.number().int().min(1024 * 1024),
+  commissionPercent: z.literal(0).optional(),
   customDomains: z.boolean().default(false),
   edgeHosting: z.boolean().default(false),
   customAuthProviders: z.boolean().optional().default(true),
   hostingTarget: z.enum(['vps', 'vercel']).default('vps'),
   features: z.array(z.string().trim().min(1)).default([]),
+  featureFlags: z.object({
+    customDomain: z.boolean(),
+    brandingRemoval: z.boolean(),
+    certificates: z.boolean(),
+    aiStudyTutor: z.boolean(),
+    webhooks: z.boolean(),
+    headlessApi: z.boolean(),
+    prioritySupport: z.boolean(),
+    unlimitedExternalVideoEmbeds: z.literal(true),
+  }).optional(),
 });
 
 export const PlatformPlansConfigSchema = z.object({
@@ -289,6 +189,8 @@ export type PlatformPlansConfig = z.infer<typeof PlatformPlansConfigSchema>;
 
 export const PlatformBillingCheckoutSchema = z.object({
   plan: PlanKeySchema,
+  billingCycle: z.enum(['monthly', 'annual']).optional(),
+  extraStudentPacks: z.number().int().min(0).max(100).optional(),
   tenantId: z.string().trim().optional(),
   academyName: z.string().trim().min(2).max(100).optional(),
   academySlug: TenantSlugSchema.optional(),
@@ -304,6 +206,40 @@ export type CreateTenantInput = z.infer<typeof CreateTenantSchema>;
 export type UpdateTenantInput = z.infer<typeof UpdateTenantSchema>;
 export type AddCustomDomainInput = z.infer<typeof AddCustomDomainSchema>;
 export type PlatformBillingCheckoutInput = z.infer<typeof PlatformBillingCheckoutSchema>;
+
+export type BillingCycle = 'monthly' | 'annual';
+
+export interface TenantSubscriptionSummary {
+  planId: string;
+  billingCycle: BillingCycle;
+  status: 'active' | 'past_due' | 'cancelled' | 'expired';
+  extraStudentPacks: number;
+  currentPeriodStart?: string;
+  currentPeriodEnd?: string;
+  gracePeriodEndsAt?: string;
+}
+
+export interface WorkspaceAcademyQuota {
+  tenantId: string;
+  name: string;
+  slug: string;
+  coursesUsed: number;
+  coursesMax: number | null;
+  videosUsed: number;
+  videosMax: number | null;
+  maxVideoSizeBytes: number;
+  maxVideoSizeLabel: string;
+  activeStudentsUsed: number;
+  activeStudentsMax: number;
+  quotaWarningLevel: 0 | 80 | 100;
+  gracePeriodEndsAt?: string;
+}
+
+export interface WorkspaceQuotasSummary {
+  subscription: TenantSubscriptionSummary;
+  plan: PlanEntitlements;
+  academies: WorkspaceAcademyQuota[];
+}
 
 export interface TenantSummary {
   id: string;
