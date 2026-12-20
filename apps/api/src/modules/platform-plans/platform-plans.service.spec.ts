@@ -21,7 +21,7 @@ describe('PlanCatalogService (config -> DB sync)', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it('syncs custom config plans into MongoDB, deactivates omitted tiers, and feeds checkout pricing', async () => {
+  it('syncs canonical and custom config plans and feeds checkout pricing', async () => {
     const configPath = path.join(tmpDir, 'plans.custom.json');
     fs.writeFileSync(
       configPath,
@@ -146,19 +146,31 @@ describe('PlanCatalogService (config -> DB sync)', () => {
     expect(syncResult).toMatchObject({
       source: 'config_file',
       configPath,
-      syncedCount: 3,
+      syncedCount: 7,
     });
-    expect(dbRows.get('starter')?.is_active).toBe(false);
-    expect(dbRows.get('starter')?.is_public).toBe(false);
+    expect(dbRows.get('starter')?.is_active).toBe(true);
+    expect(dbRows.get('starter')?.is_public).toBe(true);
 
     const publicPlans = await catalogService.listPublicPlans();
-    expect(publicPlans.map((p) => p.plan)).toEqual(['free-trial', 'growth']);
-    expect(publicPlans[1].badgeText).toBe('Best Value');
+    expect(publicPlans.map((p) => p.plan)).toEqual(
+      expect.arrayContaining([
+        'free',
+        'starter',
+        'pro',
+        'scale',
+        'free-trial',
+        'growth',
+      ]),
+    );
+    expect(publicPlans.map((p) => p.plan)).not.toContain('internal-vip');
+    expect(publicPlans.find((p) => p.plan === 'growth')?.badgeText).toBe(
+      'Best Value',
+    );
 
     const growth = await catalogService.getPlanEntitlements('growth');
     expect(growth.maxAcademies).toBe(4);
     expect(growth.monthlyPriceInr).toBe(1999);
-    expect(await catalogService.getDefaultPlanKey()).toBe('free-trial');
+    expect(await catalogService.getDefaultPlanKey()).toBe('free');
 
     const adapterCreateCheckout = jest.fn(async () => ({
       providerOrderId: 'manual_ord_1',
@@ -167,7 +179,9 @@ describe('PlanCatalogService (config -> DB sync)', () => {
     }));
     const billingService = new PlatformBillingService(
       { create: jest.fn(async (doc: any) => doc) } as any,
-      { getAdapter: jest.fn(() => ({ createCheckout: adapterCreateCheckout })) } as any,
+      {
+        getAdapter: jest.fn(() => ({ createCheckout: adapterCreateCheckout })),
+      } as any,
       {} as any,
       {} as any,
       new ConfigService({ PLATFORM_BILLING_PROVIDER: 'manual' }),
@@ -176,22 +190,29 @@ describe('PlanCatalogService (config -> DB sync)', () => {
     );
 
     const billingPlans = await billingService.listPlans();
-    expect(billingPlans.plans.map((p) => p.plan)).toEqual([
-      'free-trial',
-      'growth',
-    ]);
+    expect(billingPlans.plans.map((p) => p.plan)).toEqual(
+      expect.arrayContaining([
+        'free',
+        'starter',
+        'pro',
+        'scale',
+        'free-trial',
+        'growth',
+      ]),
+    );
+    expect(billingPlans.plans.map((p) => p.plan)).not.toContain('internal-vip');
 
     const checkout = await billingService.createSubscriptionCheckout({
       plan: 'growth',
       customerEmail: 'founder@acme.in',
       provider: 'manual',
     });
-    expect(checkout.amount).toBe(1999);
+    expect(checkout.amount).toBe(2358.82);
     expect(checkout.currency).toBe('INR');
     expect(adapterCreateCheckout).toHaveBeenCalledWith(
       expect.objectContaining({
         courseId: 'plan:growth',
-        amount: 1999,
+        amount: 2358.82,
       }),
     );
   });

@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import { BookOpen, Clock, ExternalLink, Layers } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { getPlanEntitlements } from '@openlms/types';
 import { withBasePath } from '@/lib/client/tenant-client';
 import {
   fetchPublicCourseDetail,
@@ -29,6 +30,8 @@ export default async function EmbedCourseWidgetPage({
   }
 
   const { course, modules } = detail;
+  const showPoweredBy =
+    !getPlanEntitlements(tenant.plan).featureFlags.brandingRemoval;
   const priceLabel =
     course.access_type === 'free'
       ? 'Free'
@@ -71,9 +74,11 @@ export default async function EmbedCourseWidgetPage({
         </div>
 
         <div className="mt-5 flex items-center justify-between border-t border-border pt-4">
-          <span className="text-xs text-muted-foreground">
-            Powered by OpenLMS
-          </span>
+          {showPoweredBy ? (
+            <span className="text-xs text-muted-foreground">
+              Powered by ClassRoot
+            </span>
+          ) : null}
           <Button asChild size="sm">
             <Link
               href={withBasePath(basePath, `/courses/${course.slug}`)}

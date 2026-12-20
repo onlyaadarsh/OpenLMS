@@ -5,10 +5,10 @@ import {
 } from '@openlms/types';
 
 export const DEFAULT_SAAS_PLANS: PlanEntitlements[] = [
-  PLAN_ENTITLEMENTS[TenantPlan.DEMO],
+  PLAN_ENTITLEMENTS[TenantPlan.FREE],
   PLAN_ENTITLEMENTS[TenantPlan.STARTER],
   PLAN_ENTITLEMENTS[TenantPlan.PRO],
-  PLAN_ENTITLEMENTS[TenantPlan.PLATINUM],
+  PLAN_ENTITLEMENTS[TenantPlan.SCALE],
 ];
 
 export async function fetchPublicPlatformPlans(): Promise<PlanEntitlements[]> {
@@ -20,7 +20,7 @@ export async function fetchPublicPlatformPlans(): Promise<PlanEntitlements[]> {
   ).replace(/\/$/, '');
 
   try {
-    const res = await fetch(`${apiUrl}/api/v1/platform-billing/plans`, {
+    const res = await fetch(`${apiUrl}/api/v1/pricing/plans`, {
       cache: 'no-store',
       signal: AbortSignal.timeout(3000),
     });

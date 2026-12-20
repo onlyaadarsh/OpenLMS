@@ -29,6 +29,7 @@ import { IntegrationModule } from './modules/integration/integration.module';
 import { PlatformPlansModule } from './modules/platform-plans/platform-plans.module';
 import { PlatformBillingModule } from './modules/platform-billing/platform-billing.module';
 import { VideoModule } from './modules/video/video.module';
+import { WorkspaceModule } from './modules/workspace/workspace.module';
 
 @Module({
   imports: [
@@ -64,6 +65,7 @@ import { VideoModule } from './modules/video/video.module';
     AiModule,
     IntegrationModule,
     VideoModule,
+    WorkspaceModule,
     PlatformBillingModule,
     ProjectModule,
     PaymentModule,

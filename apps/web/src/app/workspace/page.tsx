@@ -8,7 +8,6 @@ import {
   ArrowRight,
   ArrowUpRight,
   CheckCircle2,
-  Cpu,
   ExternalLink,
   Film,
   Globe,
@@ -28,6 +27,7 @@ import {
   normalizePlanKey,
   type PlanEntitlements,
   type WorkspaceSummary,
+  type WorkspaceQuotasSummary,
 } from '@openlms/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -83,6 +83,8 @@ function WorkspaceConsoleContent() {
     useState<PlanEntitlements | null>(null);
   const [maxAcademies, setMaxAcademies] = useState<number>(1);
   const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]);
+  const [workspaceQuotas, setWorkspaceQuotas] =
+    useState<WorkspaceQuotasSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [activatingId, setActivatingId] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -154,6 +156,15 @@ function WorkspaceConsoleContent() {
         const wsData = await wsRes.json().catch(() => []);
         if (Array.isArray(wsData)) setWorkspaces(wsData);
       }
+      const quotasRes = await fetch('/api/v1/workspace/quotas', {
+        credentials: 'include',
+        cache: 'no-store',
+      });
+      if (quotasRes.ok) {
+        const quotaData =
+          (await quotasRes.json()) as WorkspaceQuotasSummary;
+        setWorkspaceQuotas(quotaData);
+      }
     } catch {
       setErrorMsg('Failed to load workspace console.');
     } finally {
@@ -211,7 +222,7 @@ function WorkspaceConsoleContent() {
   const accountEntitlements =
     serverEntitlements || PLAN_ENTITLEMENTS[TenantPlan.DEMO];
   const isTopPlan = Boolean(
-    canonicalPlan === TenantPlan.PLATINUM ||
+    canonicalPlan === TenantPlan.SCALE ||
     (accountEntitlements.maxCourses === null &&
       accountEntitlements.maxVideos === null &&
       accountEntitlements.edgeHosting),
@@ -239,6 +250,12 @@ function WorkspaceConsoleContent() {
   const initials = (actor?.firstName || actor?.email || 'A')
     .charAt(0)
     .toUpperCase();
+  const quotasByTenant = new Map(
+    (workspaceQuotas?.academies || []).map((academy) => [
+      academy.tenantId,
+      academy,
+    ]),
+  );
 
   return (
     <div className="min-h-screen bg-muted/30 text-foreground">
@@ -355,8 +372,14 @@ function WorkspaceConsoleContent() {
                     {formatPlanBadgeLabel(canonicalPlan, accountEntitlements.label)}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {accountEntitlements.maxCourses ?? 'Unlimited'} courses ·{' '}
-                    {accountEntitlements.maxVideos ?? 'Unlimited'} videos/academy
+                    {accountEntitlements.maxCourses === null
+                      ? 'Unlimited courses'
+                      : `${accountEntitlements.maxCourses} ${accountEntitlements.maxCourses === 1 ? 'course' : 'courses'}`}{' '}
+                    · {accountEntitlements.maxVideos ?? 'Unlimited'}{' '}
+                    {accountEntitlements.maxVideos === 1
+                      ? 'video'
+                      : 'videos'}
+                    /academy
                   </p>
                 </div>
                 <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
@@ -399,25 +422,21 @@ function WorkspaceConsoleContent() {
               <CardContent className="flex items-center justify-between p-5">
                 <div className="space-y-1">
                   <p className="text-xs font-medium text-muted-foreground">
-                    Storefront Delivery
+                    Academy address
                   </p>
                   <p className="text-xl font-bold text-foreground">
-                    {accountEntitlements.edgeHosting
-                      ? 'Global Edge CDN'
-                      : 'Standard Cloud'}
+                    {accountEntitlements.customDomains
+                      ? 'Custom domain'
+                      : 'Free academy address'}
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {accountEntitlements.customDomains
-                      ? 'Custom domains enabled'
-                      : 'Shared subdomain only'}
+                      ? 'Automatic SSL included'
+                      : 'Free academy address included'}
                   </p>
                 </div>
                 <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                  {accountEntitlements.edgeHosting ? (
-                    <Cpu className="h-5 w-5" />
-                  ) : (
-                    <Globe className="h-5 w-5" />
-                  )}
+                  <Globe className="h-5 w-5" />
                 </div>
               </CardContent>
             </Card>
@@ -472,7 +491,7 @@ function WorkspaceConsoleContent() {
                     {totalVideosCount}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    HLS videos across your academies
+                    Hosted videos across your academies
                   </p>
                 </div>
                 <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
@@ -540,7 +559,7 @@ function WorkspaceConsoleContent() {
                 <CardTitle>No academies launched yet</CardTitle>
                 <CardDescription className="max-w-md">
                   Create your first white-label academy workspace to organize
-                  programs, upload HLS videos, and configure your storefront.
+                  programs, upload videos, and configure your academy site.
                 </CardDescription>
               </CardHeader>
               <CardFooter className="justify-center pb-10">
@@ -567,6 +586,7 @@ function WorkspaceConsoleContent() {
                   ws.usage.videosCount,
                   ws.entitlements.maxVideos,
                 );
+                const studentQuota = quotasByTenant.get(ws.tenantId);
                 const monogram = ws.name.trim().charAt(0).toUpperCase() || 'A';
                 const isPaused = ws.status === TenantStatus.SUSPENDED;
                 const isSwapping = activatingId === ws.tenantId;
@@ -620,23 +640,12 @@ function WorkspaceConsoleContent() {
                               Active
                             </Badge>
                           )}
-                          {saasPlansEnabled &&
-                            !isPaused &&
-                            ws.hostingTarget === 'vercel' ? (
-                            <Badge
-                              variant="outline"
-                              className="gap-1 text-[11px]"
-                            >
-                              <Cpu className="h-3 w-3 text-primary" />
-                              Edge CDN
-                            </Badge>
-                          ) : null}
                         </div>
                       </div>
                     </CardHeader>
 
                     <CardContent className="space-y-4 text-sm">
-                      <div className="grid gap-3 rounded-xl border border-border bg-muted/30 p-4 sm:grid-cols-2">
+                      <div className="grid gap-3 rounded-xl border border-border bg-muted/30 p-4 sm:grid-cols-3">
                         <div className="space-y-2">
                           <div className="flex items-center justify-between text-xs">
                             <span className="inline-flex items-center gap-1.5 text-muted-foreground">
@@ -649,6 +658,7 @@ function WorkspaceConsoleContent() {
                                 : ws.usage.coursesCount}
                             </span>
                           </div>
+
                           {saasPlansEnabled ? (
                             ws.entitlements.maxCourses !== null ? (
                               <Progress value={coursePct} className="h-1.5" />
@@ -692,6 +702,80 @@ function WorkspaceConsoleContent() {
                             </p>
                           )}
                         </div>
+
+                        {saasPlansEnabled ? (
+                          <div className="space-y-2">
+                            <div className="flex items-center justify-between text-xs">
+                              <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                                <GraduationCap className="h-3.5 w-3.5 text-primary" />
+                                Active Students
+                              </span>
+                              <span className="font-semibold text-foreground">
+                                {studentQuota?.activeStudentsUsed ?? 0} /{' '}
+                                {studentQuota?.activeStudentsMax ??
+                                  accountEntitlements.maxActiveStudentsPerMonth}
+                              </span>
+                            </div>
+                            {(() => {
+                              const warning =
+                                studentQuota?.quotaWarningLevel || 0;
+                              const used = studentQuota?.activeStudentsUsed ?? 0;
+                              const max =
+                                studentQuota?.activeStudentsMax ??
+                                accountEntitlements.maxActiveStudentsPerMonth;
+                              const graceEndsAt =
+                                studentQuota?.gracePeriodEndsAt;
+                              const canUpgrade =
+                                warning === 80 ||
+                                warning < 100 ||
+                                !graceEndsAt ||
+                                Date.now() >= new Date(graceEndsAt).getTime();
+                              return (
+                                <>
+                                  <Progress
+                                    value={computeProgress(used, max)}
+                                    className={`h-1.5 ${
+                                      warning >= 100
+                                        ? '[&>div]:bg-destructive'
+                                        : warning >= 80
+                                          ? '[&>div]:bg-amber-500'
+                                          : ''
+                                    }`}
+                                  />
+                                  {warning >= 80 && canUpgrade ? (
+                                    <div
+                                      className={`flex items-center justify-between gap-2 text-[11px] ${
+                                        warning >= 100
+                                          ? 'text-destructive'
+                                          : 'text-amber-700 dark:text-amber-400'
+                                      }`}
+                                    >
+                                      <span>
+                                        {warning >= 100
+                                          ? 'Monthly allowance reached'
+                                          : '80% of monthly allowance used'}
+                                      </span>
+                                      <a
+                                        href={accountPricingUrl}
+                                        className="font-semibold underline underline-offset-2"
+                                      >
+                                        Upgrade
+                                      </a>
+                                    </div>
+                                  ) : warning >= 100 ? (
+                                    <p className="text-[11px] text-amber-700 dark:text-amber-400">
+                                      Your 72-hour grace period is active.
+                                    </p>
+                                  ) : (
+                                    <p className="text-[11px] text-muted-foreground">
+                                      Monthly allowance
+                                    </p>
+                                  )}
+                                </>
+                              );
+                            })()}
+                          </div>
+                        ) : null}
                       </div>
                     </CardContent>
 

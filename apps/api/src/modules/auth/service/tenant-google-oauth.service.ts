@@ -706,6 +706,11 @@ export class TenantGoogleOAuthService {
     };
     const accessToken = await this.authService.signedPayload(tokenPayload);
     await this.userService.storeToken(String(userRecord!.user_id), accessToken);
+    await this.authService.recordLearnerLogin(
+      tenant.tenantId,
+      String(userRecord!._id),
+      resolvedRoles,
+    );
 
     const safeDest = this.sanitizeNextPath(
       parsedState.nextPath,

@@ -20,6 +20,7 @@ import {
   formatPlanLabel,
   useSaasBilling,
 } from '@/lib/use-saas-billing';
+import { BillingCycleToggle } from './BillingCycleToggle';
 
 const FEATURES = [
   {
@@ -66,6 +67,9 @@ export function LandingAppClient({
   initialPlans?: PlanEntitlements[];
 }) {
   const billing = useSaasBilling(initialPlans);
+  const [billingCycle, setBillingCycle] = React.useState<
+    'monthly' | 'annual'
+  >('monthly');
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-white via-slate-50 to-white">
@@ -232,8 +236,8 @@ export function LandingAppClient({
               Explore Free in Demo Mode, or Launch Live
             </h2>
             <p className="mt-3 text-sm leading-relaxed text-slate-600">
-              Account plans unlock academy limits, storage, and Edge delivery
-              across your workspace.
+              Choose the academy size and student allowance that fit your
+              teaching plans.
             </p>
             <div className="mt-4">
               <Link
@@ -245,7 +249,20 @@ export function LandingAppClient({
             </div>
           </div>
 
-          <div className="mt-12 grid gap-6 md:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-8 flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-5 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="font-semibold text-slate-900">0% commission</p>
+              <p className="mt-1 text-sm text-slate-600">
+                Connect your own payment provider and keep your course earnings.
+              </p>
+            </div>
+            <BillingCycleToggle
+              value={billingCycle}
+              onChange={setBillingCycle}
+            />
+          </div>
+
+          <div className="mt-8 grid gap-6 md:grid-cols-2 lg:grid-cols-4">
             {billing.plans.map((plan) => {
               const isPopular = Boolean(
                 plan.badgeText || plan.plan === TenantPlan.PRO,
@@ -270,13 +287,8 @@ export function LandingAppClient({
                   <div>
                     <div className="flex items-center justify-between gap-2">
                       <h3 className="text-lg font-bold text-slate-900">
-                        {isDemo ? 'Free Demo' : plan.label}
+                        {isDemo ? 'Free' : plan.label}
                       </h3>
-                      {plan.edgeHosting ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-medium text-indigo-700">
-                          <Cpu className="h-3 w-3" /> Edge CDN
-                        </span>
-                      ) : null}
                     </div>
 
                     <p className="mt-2 min-h-[40px] text-xs text-slate-600">
@@ -284,13 +296,34 @@ export function LandingAppClient({
                     </p>
 
                     <div className="mt-5 flex items-baseline gap-1">
-                      <span className="text-3xl font-extrabold text-slate-900">
-                        {plan.monthlyPriceInr === 0
-                          ? 'Free'
-                          : `₹${plan.monthlyPriceInr.toLocaleString('en-IN')}`}
+                      <span
+                        key={`${plan.plan}-${billingCycle}`}
+                        className="billing-price-enter text-3xl font-extrabold text-slate-900"
+                      >
+                        {(billingCycle === 'annual'
+                          ? plan.annualPriceInr
+                          : plan.monthlyPriceInr) === 0
+                          ? '₹0'
+                          : `₹${(billingCycle === 'annual'
+                              ? plan.annualPriceInr
+                              : plan.monthlyPriceInr
+                            ).toLocaleString('en-IN')}`}
                       </span>
-                      {plan.monthlyPriceInr > 0 ? (
-                        <span className="text-xs text-slate-500">/month</span>
+                      <span className="text-xs text-slate-500">
+                        {plan.monthlyPriceInr === 0
+                          ? 'forever'
+                          : billingCycle === 'annual'
+                            ? '/year'
+                            : '/month'}
+                            </span>
+                      {plan.monthlyPriceUsd > 0 ? (
+                        <span className="ml-2 text-xs text-slate-500">
+                          (₹{(billingCycle === 'annual'
+                            ? plan.annualPriceInr
+                            : plan.monthlyPriceInr
+                          ).toLocaleString('en-IN')}
+                          {billingCycle === 'annual' ? '/year' : '/month'})
+                        </span>
                       ) : null}
                     </div>
 

@@ -25,12 +25,16 @@ import {
   TenantStatus,
   TenantSuspensionReason,
   TenantUsageSummary,
+  TenantSubscriptionSummary,
+  WorkspaceAcademyQuota,
+  WorkspaceQuotasSummary,
   UpdateTenantInput,
   WorkspaceSummary,
 } from '@openlms/types';
 import { CacheService } from '../cache/cache.service';
 import { MembershipService } from '../membership/membership.service';
 import { PlanCatalogService } from '../platform-plans/plan-catalog.service';
+import { SubscriptionService } from '../subscription/subscription.service';
 import { ThemeService } from '../theme/theme.service';
 import { UserRepository } from '../user/repository/user.repository';
 import { CloudflareDomainsService } from './cloudflare-domains.service';
@@ -38,6 +42,7 @@ import { TenantRepository } from './repository/tenant.repository';
 import { TenantDocument } from './schemas/tenant.schema';
 import { TenantDomainDocument } from './schemas/tenant-domain.schema';
 import { VercelDomainsService } from './vercel-domains.service';
+import { MonthlyActiveStudentService } from './monthly-active-student.service';
 
 const TENANT_CACHE_TTL_SECONDS = 300;
 const RESERVED_SLUGS = new Set([
@@ -77,6 +82,9 @@ export class TenantService {
     private readonly cloudflareDomainsService?: CloudflareDomainsService,
     @Optional() private readonly userRepository?: UserRepository,
     @Optional() private readonly planCatalogService?: PlanCatalogService,
+    @Optional() private readonly subscriptionService?: SubscriptionService,
+    @Optional()
+    private readonly monthlyActiveStudentService?: MonthlyActiveStudentService,
   ) {}
 
   isSaasPlansEnabled(): boolean {
@@ -200,7 +208,10 @@ export class TenantService {
       plan: normalizePlanKey(tenantDoc.plan),
       status: tenantDoc.status,
       ...(tenantDoc.suspended_reason
-        ? { suspendedReason: tenantDoc.suspended_reason as TenantSuspensionReason }
+        ? {
+            suspendedReason:
+              tenantDoc.suspended_reason as TenantSuspensionReason,
+          }
         : {}),
       settings: tenantDoc.settings,
     };
@@ -209,6 +220,25 @@ export class TenantService {
   private async getEffectiveUserPlan(
     userDoc?: Record<string, any> | null,
   ): Promise<string> {
+    if (userDoc?._id && this.subscriptionService) {
+      const subscription = await this.subscriptionService.findByOwner(
+        String(userDoc._id),
+      );
+      if (subscription) {
+        const periodEnd = subscription.current_period_end
+          ? new Date(subscription.current_period_end)
+          : null;
+        const stillPaidThrough = !periodEnd || periodEnd.getTime() > Date.now();
+        if (
+          stillPaidThrough &&
+          ['active', 'cancelled'].includes(String(subscription.status))
+        ) {
+          return normalizePlanKey(subscription.plan_id);
+        }
+        return this.resolveDefaultPlanKey();
+      }
+    }
+
     const expiresAt = userDoc?.entitled_plan_expires_at
       ? new Date(userDoc.entitled_plan_expires_at)
       : null;
@@ -241,7 +271,9 @@ export class TenantService {
 
     const existing = await this.tenantRepository.findBySlugLean(input.slug);
     if (existing) {
-      throw new ConflictException(`Tenant slug "${input.slug}" is already taken`);
+      throw new ConflictException(
+        `Tenant slug "${input.slug}" is already taken`,
+      );
     }
 
     const originHost = options?.requestOriginHost
@@ -277,8 +309,9 @@ export class TenantService {
       this.isSaasPlansEnabled() &&
       typeof this.tenantRepository.countTenantsByOwner === 'function'
     ) {
-      const currentOwnedCount =
-        await this.tenantRepository.countTenantsByOwner(ownerUserId);
+      const currentOwnedCount = await this.tenantRepository.countTenantsByOwner(
+        ownerUserId,
+      );
       if (currentOwnedCount >= accountEntitlements.maxAcademies) {
         throw new ForbiddenException({
           message: `Academy limit reached (${currentOwnedCount}/${accountEntitlements.maxAcademies}) on your ${accountEntitlements.label} plan. Upgrade your account plan to create another academy.`,
@@ -404,10 +437,14 @@ export class TenantService {
 
     if (nextUseVercel) {
       await this.syncProEdgeRouting(tenant, subdomainHost);
-      const domains =
-        await this.tenantRepository.findDomainsByTenantLean(tenantId);
+      const domains = await this.tenantRepository.findDomainsByTenantLean(
+        tenantId,
+      );
       for (const dom of domains) {
-        if (dom.type === DomainType.CUSTOM && this.vercelDomainsService?.isEnabled()) {
+        if (
+          dom.type === DomainType.CUSTOM &&
+          this.vercelDomainsService?.isEnabled()
+        ) {
           await this.vercelDomainsService
             .addDomainToProject(String(dom.host))
             .catch(() => undefined);
@@ -431,8 +468,9 @@ export class TenantService {
       await this.tenantRepository.saveTenant(tenant);
     }
 
-    const domains =
-      await this.tenantRepository.findDomainsByTenantLean(tenantId);
+    const domains = await this.tenantRepository.findDomainsByTenantLean(
+      tenantId,
+    );
     await this.invalidateTenantCaches(
       tenantId,
       tenant.slug,
@@ -454,8 +492,8 @@ export class TenantService {
       typeof this.tenantRepository.findByOwnerAllLean === 'function'
         ? this.tenantRepository.findByOwnerAllLean(ownerUserId)
         : typeof this.tenantRepository.findByOwnerLean === 'function'
-          ? this.tenantRepository.findByOwnerLean(ownerUserId)
-          : null;
+        ? this.tenantRepository.findByOwnerLean(ownerUserId)
+        : null;
 
     if (!fetchAll) {
       return;
@@ -478,14 +516,13 @@ export class TenantService {
     const targetPlan = options?.plan
       ? (await this.resolveCatalogPlan(options.plan)).plan
       : ownerDoc
-        ? await this.getEffectiveUserPlan(ownerDoc)
-        : defaultPlanKey;
+      ? await this.getEffectiveUserPlan(ownerDoc)
+      : defaultPlanKey;
 
     const eligible = ownedTenants.filter(
       (t) =>
         !(
-          t.status === TenantStatus.SUSPENDED &&
-          t.suspended_reason === 'admin'
+          t.status === TenantStatus.SUSPENDED && t.suspended_reason === 'admin'
         ),
     );
 
@@ -546,7 +583,8 @@ export class TenantService {
         ? undefined
         : 'plan_limit';
 
-      const currentStatus = (tenant.status as TenantStatus) || TenantStatus.ACTIVE;
+      const currentStatus =
+        (tenant.status as TenantStatus) || TenantStatus.ACTIVE;
       const currentReason = tenant.suspended_reason as
         | TenantSuspensionReason
         | undefined;
@@ -634,7 +672,10 @@ export class TenantService {
             String(domain.tenant_id),
           );
           const resolvedTenant = await this.ensureTenantPlanSynced(tenant);
-          if (resolvedTenant && resolvedTenant.status !== TenantStatus.SUSPENDED) {
+          if (
+            resolvedTenant &&
+            resolvedTenant.status !== TenantStatus.SUSPENDED
+          ) {
             return this.toResolvedContext(resolvedTenant, host);
           }
           return null;
@@ -652,7 +693,9 @@ export class TenantService {
           return null;
         }
 
-        const rawTenant = await this.tenantRepository.findBySlugLean(candidateSlug);
+        const rawTenant = await this.tenantRepository.findBySlugLean(
+          candidateSlug,
+        );
         const tenant = await this.ensureTenantPlanSynced(rawTenant);
         if (!tenant || tenant.status === TenantStatus.SUSPENDED) {
           return null;
@@ -701,7 +744,9 @@ export class TenantService {
         if (domain.type === DomainType.CUSTOM && domain.dns_verified !== true) {
           return null;
         }
-        tenant = await this.tenantRepository.findByIdLean(String(domain.tenant_id));
+        tenant = await this.tenantRepository.findByIdLean(
+          String(domain.tenant_id),
+        );
       } else {
         const baseDomain = this.getBaseDomain();
         let candidateSlug: string | null = null;
@@ -739,7 +784,9 @@ export class TenantService {
       `tenant:slug:${normalized}`,
       TENANT_CACHE_TTL_SECONDS,
       async () => {
-        const rawTenant = await this.tenantRepository.findBySlugLean(normalized);
+        const rawTenant = await this.tenantRepository.findBySlugLean(
+          normalized,
+        );
         const tenant = await this.ensureTenantPlanSynced(rawTenant);
         if (!tenant || tenant.status === TenantStatus.SUSPENDED) {
           return null;
@@ -809,12 +856,14 @@ export class TenantService {
       this.tenantRepository.findDomainsByTenantLean(tenantId),
     ]);
 
-    const primaryDomain =
-      domains.find((d) => d.is_primary) || domains[0];
+    const primaryDomain = domains.find((d) => d.is_primary) || domains[0];
     const primaryHost = primaryDomain
       ? String(primaryDomain.host)
       : `${tenant.slug}.${this.getBaseDomain()}`;
-    const protocol = primaryHost.endsWith('.local') || primaryHost === 'localhost' ? 'http' : 'https';
+    const protocol =
+      primaryHost.endsWith('.local') || primaryHost === 'localhost'
+        ? 'http'
+        : 'https';
 
     return {
       tenantId: String(tenant._id),
@@ -837,13 +886,126 @@ export class TenantService {
     };
   }
 
+  async getWorkspaceQuotas(ownerId: string): Promise<WorkspaceQuotasSummary> {
+    const owner = await this.userRepository?.findByIdLean(ownerId);
+    if (!owner) {
+      throw new NotFoundException('Account owner not found');
+    }
+
+    const [subscription, tenants] = await Promise.all([
+      this.subscriptionService?.findByOwner(ownerId) || null,
+      this.tenantRepository.findByOwnerAllLean(ownerId),
+    ]);
+    if (
+      tenants.length === 0 &&
+      (await this.membershipService.listUserMemberships(ownerId)).length > 0
+    ) {
+      throw new ForbiddenException(
+        'Only the account owner can view account-wide quotas',
+      );
+    }
+    const subscriptionPeriodEnd = subscription?.current_period_end
+      ? new Date(subscription.current_period_end)
+      : null;
+    const subscriptionIsActive =
+      Boolean(subscription) &&
+      ['active', 'cancelled'].includes(String(subscription?.status)) &&
+      (!subscriptionPeriodEnd || subscriptionPeriodEnd.getTime() > Date.now());
+    const planId = await this.getEffectiveUserPlan(owner);
+    const entitlements = await this.resolveCatalogPlan(planId);
+    const extraStudentPacks = subscriptionIsActive
+      ? Number(subscription?.extra_student_packs || 0)
+      : 0;
+
+    const academies = await Promise.all(
+      tenants.map(async (tenant): Promise<WorkspaceAcademyQuota> => {
+        const tenantId = String(tenant._id);
+        const [coursesUsed, videosUsed, studentUsage] = await Promise.all([
+          this.tenantRepository.countCoursesByTenant(tenantId),
+          this.tenantRepository.countVideosByTenant(tenantId),
+          this.monthlyActiveStudentService?.getUsage(tenantId) ||
+            Promise.resolve({
+              used: 0,
+              quotaWarningLevel: 0 as const,
+              gracePeriodEndsAt: undefined as Date | undefined,
+            }),
+        ]);
+        const maxVideoSizeBytes = entitlements.maxVideoFileSizeBytes;
+        const maxVideoSizeLabel =
+          maxVideoSizeBytes >= 1024 * 1024 * 1024
+            ? `${maxVideoSizeBytes / (1024 * 1024 * 1024)} GB`
+            : `${Math.round(maxVideoSizeBytes / (1024 * 1024))} MB`;
+        return {
+          tenantId,
+          name: String(tenant.name),
+          slug: String(tenant.slug),
+          coursesUsed,
+          coursesMax: entitlements.maxCoursesPerAcademy,
+          videosUsed,
+          videosMax: entitlements.maxHostedVideosPerAcademy,
+          maxVideoSizeBytes,
+          maxVideoSizeLabel,
+          activeStudentsUsed: studentUsage.used,
+          activeStudentsMax:
+            entitlements.maxActiveStudentsPerMonth + extraStudentPacks * 1000,
+          quotaWarningLevel: studentUsage.quotaWarningLevel,
+          ...(studentUsage.gracePeriodEndsAt
+            ? {
+                gracePeriodEndsAt: studentUsage.gracePeriodEndsAt.toISOString(),
+              }
+            : {}),
+        };
+      }),
+    );
+
+    const periodStart = subscription?.current_period_start
+      ? new Date(subscription.current_period_start).toISOString()
+      : undefined;
+    const periodEndDate =
+      subscriptionPeriodEnd ||
+      (owner.entitled_plan_expires_at
+        ? new Date(owner.entitled_plan_expires_at)
+        : null);
+    const periodEnd = periodEndDate?.toISOString();
+    const subscriptionSummary: TenantSubscriptionSummary = {
+      planId: entitlements.plan,
+      billingCycle:
+        subscription?.billing_cycle === 'annual' ? 'annual' : 'monthly',
+      status:
+        periodEndDate && periodEndDate.getTime() <= Date.now()
+          ? 'expired'
+          : subscription?.status === 'active' ||
+            subscription?.status === 'cancelled' ||
+            subscription?.status === 'past_due'
+          ? subscription.status
+          : 'active',
+      extraStudentPacks,
+      ...(periodStart ? { currentPeriodStart: periodStart } : {}),
+      ...(periodEnd ? { currentPeriodEnd: periodEnd } : {}),
+      ...(subscription?.grace_period_ends_at
+        ? {
+            gracePeriodEndsAt: new Date(
+              subscription.grace_period_ends_at,
+            ).toISOString(),
+          }
+        : {}),
+    };
+    return {
+      subscription: subscriptionSummary,
+      plan: entitlements,
+      academies,
+    };
+  }
+
   async listUserWorkspaces(
     userId: string,
     requestOrigin?: string,
   ): Promise<WorkspaceSummary[]> {
     await this.reconcileOwnerWorkspaces(userId);
 
-    const memberships = await this.membershipService.listUserMemberships(userId);
+    const memberships = await this.membershipService.listUserMemberships(
+      userId,
+    );
     if (memberships.length === 0) {
       return [];
     }
@@ -854,7 +1016,8 @@ export class TenantService {
     const [tenants, allDomains, currentUser] = await Promise.all([
       this.tenantRepository.findManyByIdsLean(tenantIds),
       this.tenantRepository.findDomainsByTenantsLean(tenantIds),
-      this.userRepository && typeof this.userRepository.findByIdLean === 'function'
+      this.userRepository &&
+      typeof this.userRepository.findByIdLean === 'function'
         ? this.userRepository.findByIdLean(userId)
         : Promise.resolve(null),
     ]);
@@ -892,7 +1055,8 @@ export class TenantService {
         normalizedOrigin.includes('127.0.0.1') ||
         clientHomepage.includes('localhost') ||
         clientHomepage.includes('127.0.0.1'));
-    const localBaseOrigin = normalizedOrigin || clientHomepage || 'http://localhost:3000';
+    const localBaseOrigin =
+      normalizedOrigin || clientHomepage || 'http://localhost:3000';
 
     const summaries = await Promise.all(
       memberships.map(async (membership) => {
@@ -973,8 +1137,9 @@ export class TenantService {
     if (!tenant) {
       throw new NotFoundException('Tenant not found');
     }
-    const domains =
-      await this.tenantRepository.findDomainsByTenantLean(tenantId);
+    const domains = await this.tenantRepository.findDomainsByTenantLean(
+      tenantId,
+    );
 
     const expectedSubdomainHost = `${tenant.slug}.${this.getBaseDomain()}`;
     const staleSubdomains = domains.filter(
@@ -1020,8 +1185,8 @@ export class TenantService {
       providerMode: vercelForTenant
         ? ('vercel' as const)
         : this.cloudflareDomainsService?.isEnabled()
-          ? ('cloudflare' as const)
-          : ('standard' as const),
+        ? ('cloudflare' as const)
+        : ('standard' as const),
     };
   }
 
@@ -1032,7 +1197,8 @@ export class TenantService {
     }
 
     if (input.name !== undefined) tenant.name = input.name;
-    if (input.accountType !== undefined) tenant.account_type = input.accountType;
+    if (input.accountType !== undefined)
+      tenant.account_type = input.accountType;
     if (input.settings) {
       tenant.settings = {
         ...tenant.settings,
@@ -1041,8 +1207,9 @@ export class TenantService {
     }
 
     const saved = await this.tenantRepository.saveTenant(tenant);
-    const domains =
-      await this.tenantRepository.findDomainsByTenantLean(tenantId);
+    const domains = await this.tenantRepository.findDomainsByTenantLean(
+      tenantId,
+    );
     await this.invalidateTenantCaches(
       tenantId,
       tenant.slug,
@@ -1094,7 +1261,9 @@ export class TenantService {
         ? await this.cloudflareDomainsService.addCustomHostname(host)
         : null;
 
-    const verificationToken = `openlms-verify=${randomBytes(12).toString('hex')}`;
+    const verificationToken = `openlms-verify=${randomBytes(12).toString(
+      'hex',
+    )}`;
     const cnameTarget =
       vercelSync?.cnameTarget || this.getConfiguredCnameTarget(useVercel);
 
@@ -1125,8 +1294,8 @@ export class TenantService {
       providerMode: useVercel
         ? ('vercel' as const)
         : cloudflareSync
-          ? ('cloudflare' as const)
-          : ('standard' as const),
+        ? ('cloudflare' as const)
+        : ('standard' as const),
       dnsInstructions: {
         cnameTarget,
         txtRecordName: `_openlms.${host}`,
@@ -1176,9 +1345,8 @@ export class TenantService {
       : Boolean(this.vercelDomainsService?.isEnabled());
 
     if (useVercel && this.vercelDomainsService?.isEnabled()) {
-      const vercelVerify = await this.vercelDomainsService.verifyDomainOnProject(
-        domain.host,
-      );
+      const vercelVerify =
+        await this.vercelDomainsService.verifyDomainOnProject(domain.host);
       domain.cname_target = vercelVerify.cnameTarget;
       domain.external_challenges = vercelVerify.externalChallenges;
 
@@ -1234,8 +1402,9 @@ export class TenantService {
     await this.tenantRepository.saveDomain(domain);
 
     const tenant = await this.tenantRepository.findByIdLean(tenantId);
-    const domains =
-      await this.tenantRepository.findDomainsByTenantLean(tenantId);
+    const domains = await this.tenantRepository.findDomainsByTenantLean(
+      tenantId,
+    );
     if (tenant) {
       await this.invalidateTenantCaches(
         tenantId,

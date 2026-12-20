@@ -2,6 +2,7 @@ import { Global, Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { PlanCatalogService } from './plan-catalog.service';
 import { PlatformPlansController } from './platform-plans.controller';
+import { PricingController } from './pricing.controller';
 import {
   PlatformPlanRecord,
   PlatformPlanRecordSchema,
@@ -17,7 +18,7 @@ import {
       },
     ]),
   ],
-  controllers: [PlatformPlansController],
+  controllers: [PlatformPlansController, PricingController],
   providers: [PlanCatalogService],
   exports: [PlanCatalogService],
 })

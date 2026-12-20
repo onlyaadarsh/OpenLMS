@@ -18,6 +18,7 @@ import {
   CompleteVideoUploadInput,
   getPlanEntitlements,
   InitiateVideoUploadInput,
+  PLANS,
   RequestVideoPartUrlsInput,
   UpdateVideoAssetInput,
   VideoAssetSummary,
@@ -42,6 +43,12 @@ const ALLOWED_VIDEO_EXTENSIONS = new Set([
   '.mkv',
   '.m4v',
 ]);
+
+function formatVideoSize(bytes: number): string {
+  const gb = bytes / 1024 ** 3;
+  if (gb >= 1 && Number.isInteger(gb)) return `${gb} GB`;
+  return `${Math.round(bytes / 1024 ** 2)} MB`;
+}
 
 @Injectable()
 export class VideoService {
@@ -204,29 +211,39 @@ export class VideoService {
       const entitlements = this.planCatalogService
         ? await this.planCatalogService.getPlanEntitlements(tenant?.plan)
         : getPlanEntitlements(tenant?.plan);
-      if (input.sizeBytes > entitlements.maxVideoBytes) {
-        const maxMb = Math.round(entitlements.maxVideoBytes / (1024 * 1024));
+      if (input.sizeBytes > entitlements.maxVideoFileSizeBytes) {
+        const nextPlan = Object.values(PLANS)
+          .filter(
+            (plan) =>
+              plan.rank > entitlements.rank &&
+              plan.maxVideoFileSizeBytes >
+                entitlements.maxVideoFileSizeBytes,
+          )
+          .sort((a, b) => a.rank - b.rank)[0];
+        const upgradeMessage = nextPlan
+          ? ` or upgrade to ${nextPlan.label} for up to ${formatVideoSize(nextPlan.maxVideoFileSizeBytes)} per video`
+          : '';
         throw new ForbiddenException({
-          message: `Video size exceeds the ${maxMb} MB per-video limit on your ${entitlements.label} plan. Upgrade your plan to upload larger videos.`,
+          message: `Your ${entitlements.label} plan allows videos up to ${formatVideoSize(entitlements.maxVideoFileSizeBytes)} each. Please compress this video, use an unlisted YouTube link${upgradeMessage}.`,
           code: 'PLAN_LIMIT_REACHED',
           limitType: 'video_size',
           plan: entitlements.plan,
-          maxAllowedBytes: entitlements.maxVideoBytes,
+          maxAllowedBytes: entitlements.maxVideoFileSizeBytes,
         });
       }
       if (
-        entitlements.maxVideos !== null &&
+        entitlements.maxHostedVideosPerAcademy !== null &&
         typeof this.videoRepository.countByTenant === 'function'
       ) {
         const currentVideos = await this.videoRepository.countByTenant(tenantId);
-        if (currentVideos >= entitlements.maxVideos) {
+        if (currentVideos >= entitlements.maxHostedVideosPerAcademy) {
           throw new ForbiddenException({
-            message: `Video limit reached (${currentVideos}/${entitlements.maxVideos}) on your ${entitlements.label} plan. Upgrade your plan to upload more videos.`,
+            message: `Hosted video limit reached (${currentVideos}/${entitlements.maxHostedVideosPerAcademy}) on your ${entitlements.label} plan. Upgrade your plan to upload more videos.`,
             code: 'PLAN_LIMIT_REACHED',
             limitType: 'videos',
             plan: entitlements.plan,
             currentCount: currentVideos,
-            maxAllowed: entitlements.maxVideos,
+            maxAllowed: entitlements.maxHostedVideosPerAcademy,
           });
         }
       }

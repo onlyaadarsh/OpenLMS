@@ -16,6 +16,13 @@ export interface MultipartUploadProgress {
   totalParts: number;
 }
 
+export function isWithinVideoSizeLimit(
+  fileSizeBytes: number,
+  maxFileSizeBytes?: number,
+): boolean {
+  return !maxFileSizeBytes || fileSizeBytes <= maxFileSizeBytes;
+}
+
 function uploadChunkWithXhr(params: {
   url: string;
   chunk: Blob;

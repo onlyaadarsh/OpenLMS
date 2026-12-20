@@ -5,6 +5,7 @@ import {
   formatDurationClock,
   getVideoStatusLabel,
   isVideoProcessingActive,
+  isWithinVideoSizeLimit,
 } from '../client/video-upload';
 
 describe('Video upload and status helpers', () => {
@@ -24,5 +25,15 @@ describe('Video upload and status helpers', () => {
     expect(isVideoProcessingActive(VideoProcessingStatus.READY)).toBe(false);
     expect(isVideoProcessingActive(VideoProcessingStatus.FAILED)).toBe(false);
     expect(getVideoStatusLabel(VideoProcessingStatus.READY)).toBe('Ready (HLS)');
+  });
+
+  it('checks the per-video size limit before upload initiation', () => {
+    expect(isWithinVideoSizeLimit(500 * 1024 * 1024, 500 * 1024 * 1024)).toBe(
+      true,
+    );
+    expect(isWithinVideoSizeLimit(500 * 1024 * 1024 + 1, 500 * 1024 * 1024)).toBe(
+      false,
+    );
+    expect(isWithinVideoSizeLimit(6 * 1024 * 1024)).toBe(true);
   });
 });

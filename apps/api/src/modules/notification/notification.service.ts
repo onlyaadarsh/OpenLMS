@@ -714,6 +714,22 @@ export class NotificationService {
     });
   }
 
+  async sendPlanQuotaWarningEmail(
+    tenantId: string,
+    email: string,
+    warningLevel: 80 | 100,
+    used: number,
+    limit: number,
+  ) {
+    return this.sendBrandedEmail(tenantId, email, {
+      type: EmailTemplateType.ACTIVE_STUDENT_QUOTA_WARNING,
+      recipientName: 'Academy admin',
+      courseTitle: '',
+      amountLabel: `${warningLevel}%: ${used.toLocaleString('en-IN')} of ${limit.toLocaleString('en-IN')} active students`,
+      credentialId: '',
+    });
+  }
+
   async sendEnrollmentReceiptEmail(
     tenantId: string,
     email: string,

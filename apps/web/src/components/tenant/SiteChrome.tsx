@@ -11,7 +11,7 @@ import {
   Sun,
   X,
 } from 'lucide-react';
-import { ThemeModePolicy } from '@openlms/types';
+import { getPlanEntitlements, ThemeModePolicy } from '@openlms/types';
 import { Button } from '@/components/ui/button';
 import { StorefrontPageSkeleton } from '@/components/studio/StudioPageSkeleton';
 import { UserProfileMenu } from '@/components/tenant/UserProfileMenu';
@@ -315,6 +315,8 @@ export function SiteHeader() {
 export function SiteFooter() {
   const { tenant, theme, basePath } = useTenantContext();
   const { navigation, branding } = theme;
+  const showPoweredBy =
+    !getPlanEntitlements(tenant.plan).featureFlags.brandingRemoval;
 
   return (
     <footer className="border-t border-border bg-muted/20">
@@ -325,7 +327,8 @@ export function SiteFooter() {
           </p>
           <p className="mt-1 text-xs">
             {navigation.footerText ||
-              `© ${new Date().getFullYear()} ${tenant.name}. Powered by OpenLMS.`}
+              `© ${new Date().getFullYear()} ${tenant.name}`}
+            {showPoweredBy ? ' · Powered by ClassRoot' : ''}
           </p>
         </div>
 

@@ -14,6 +14,7 @@ import {
   OrderState,
   PaymentEnvironment,
   PLAN_ENTITLEMENTS,
+  ADDITIONAL_STUDENT_PACK,
   PlatformBillingCheckoutInput,
   TenantAccountType,
   TenantPlan,
@@ -29,6 +30,7 @@ import { toMinorUnits } from 'src/modules/payment/security/currency-utils';
 import { TenantRepository } from 'src/modules/tenant/repository/tenant.repository';
 import { TenantService } from 'src/modules/tenant/tenant.service';
 import { UserRepository } from 'src/modules/user/repository/user.repository';
+import { SubscriptionService } from 'src/modules/subscription/subscription.service';
 import {
   PlatformSubscriptionOrder,
   PlatformSubscriptionOrderDocument,
@@ -47,6 +49,7 @@ export class PlatformBillingService {
     private readonly configService: ConfigService,
     @Optional() private readonly userRepository?: UserRepository,
     @Optional() private readonly planCatalogService?: PlanCatalogService,
+    @Optional() private readonly subscriptionService?: SubscriptionService,
   ) {}
 
   private getConfigString(key: string): string {
@@ -175,6 +178,14 @@ export class PlatformBillingService {
         );
       }
     }
+    const checkoutOwnerId =
+      userId ||
+      (existingTenant?.owner_user_id
+        ? String(existingTenant.owner_user_id)
+        : undefined);
+    const existingSubscription = checkoutOwnerId
+      ? await this.subscriptionService?.findByOwner(checkoutOwnerId)
+      : null;
 
     const provider = this.resolveActiveProvider(input.provider);
     const adapter = this.gatewayRegistry.getAdapter(provider);
@@ -193,11 +204,23 @@ export class PlatformBillingService {
       );
     }
 
-    const currency = provider === 'stripe' ? 'USD' : 'INR';
-    const amount =
-      currency === 'USD'
-        ? entitlements.monthlyPriceUsd
+    const currency = 'INR';
+    const billingCycle = input.billingCycle || 'monthly';
+    const extraStudentPacks =
+      input.extraStudentPacks ??
+      Number(existingSubscription?.extra_student_packs || 0);
+    const baseAmount =
+      billingCycle === 'annual'
+        ? entitlements.annualPriceInr
         : entitlements.monthlyPriceInr;
+    const addOnMonths = billingCycle === 'annual' ? 12 : 1;
+    const addOnAmount =
+      extraStudentPacks *
+      ADDITIONAL_STUDENT_PACK.monthlyPriceInr *
+      addOnMonths;
+    const taxableAmount = baseAmount + addOnAmount;
+    const gstAmount = Math.round(taxableAmount * 0.18 * 100) / 100;
+    const amount = taxableAmount + gstAmount;
     const amountMinor = toMinorUnits(amount, currency);
     const orderId = new Types.ObjectId().toHexString();
 
@@ -240,10 +263,12 @@ export class PlatformBillingService {
       ...(existingTenant
         ? { tenant_id: new Types.ObjectId(String(existingTenant._id)) }
         : {}),
-      ...(userId && Types.ObjectId.isValid(userId)
-        ? { user_id: new Types.ObjectId(userId) }
+      ...(checkoutOwnerId && Types.ObjectId.isValid(checkoutOwnerId)
+        ? { user_id: new Types.ObjectId(checkoutOwnerId) }
         : {}),
       target_plan: entitlements.plan,
+      billing_cycle: billingCycle,
+      extra_student_packs: extraStudentPacks,
       academy_name:
         input.academyName ||
         (existingTenant ? String(existingTenant.name) : undefined),
@@ -255,6 +280,8 @@ export class PlatformBillingService {
       provider,
       provider_order_id: checkoutResult.providerOrderId,
       amount,
+      base_amount: taxableAmount,
+      gst_amount: gstAmount,
       amount_minor: amountMinor,
       currency,
       status:
@@ -291,10 +318,27 @@ export class PlatformBillingService {
       };
     }
 
-    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    const periodStart = new Date();
+    const periodEnd = new Date(periodStart);
+    if (order.billing_cycle === 'annual') {
+      periodEnd.setUTCFullYear(periodEnd.getUTCFullYear() + 1);
+    } else {
+      periodEnd.setUTCMonth(periodEnd.getUTCMonth() + 1);
+    }
+    const expiresAt = periodEnd;
 
     let ownerId =
       actorUserId || (order.user_id ? String(order.user_id) : undefined);
+    if (
+      !ownerId &&
+      order.tenant_id &&
+      typeof this.tenantRepository.findByIdLean === 'function'
+    ) {
+      const tenant = await this.tenantRepository.findByIdLean(
+        String(order.tenant_id),
+      );
+      if (tenant?.owner_user_id) ownerId = String(tenant.owner_user_id);
+    }
     if (!ownerId && order.customer_email && this.userRepository) {
       const matchedUser = await this.userRepository.findByEmailLean(
         order.customer_email,
@@ -304,17 +348,30 @@ export class PlatformBillingService {
       }
     }
 
-    if (
-      ownerId &&
-      this.userRepository &&
-      typeof this.userRepository.updateEntitledPlan === 'function'
-    ) {
-      await this.userRepository.updateEntitledPlan(
+    if (ownerId) {
+      await this.subscriptionService?.activatePaidTerm({
         ownerId,
-        order.target_plan,
-        expiresAt,
-      );
-      if (typeof this.tenantService.syncOwnerTenantsPlan === 'function') {
+        planId: order.target_plan,
+        billingCycle: order.billing_cycle || 'monthly',
+        extraStudentPacks: Number(order.extra_student_packs || 0),
+        startsAt: periodStart,
+        endsAt: periodEnd,
+        orderId: order.order_id,
+      });
+      if (
+        this.userRepository &&
+        typeof this.userRepository.updateEntitledPlan === 'function'
+      ) {
+        await this.userRepository.updateEntitledPlan(
+          ownerId,
+          order.target_plan,
+          expiresAt,
+        );
+      }
+      if (
+        this.userRepository &&
+        typeof this.tenantService.syncOwnerTenantsPlan === 'function'
+      ) {
         await this.tenantService.syncOwnerTenantsPlan(
           ownerId,
           order.target_plan,

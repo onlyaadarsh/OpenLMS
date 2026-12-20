@@ -6,6 +6,7 @@ export enum EmailTemplateType {
   ENROLLMENT_RECEIPT = 'enrollment_receipt',
   CERTIFICATE_EARNED = 'certificate_earned',
   PASSWORD_RESET = 'password_reset',
+  ACTIVE_STUDENT_QUOTA_WARNING = 'active_student_quota_warning',
 }
 
 export const IssueCertificateInputSchema = z.object({

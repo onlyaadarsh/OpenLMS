@@ -12,6 +12,11 @@ interface MemoryEntry {
   expiresAt: number;
 }
 
+interface MemorySetEntry {
+  values: Set<string>;
+  expiresAt: number;
+}
+
 /**
  * Scalable cache abstraction backed by Redis when REDIS_URL is configured,
  * with automatic fallback to an in-memory TTL store for local dev and tests.
@@ -20,6 +25,7 @@ interface MemoryEntry {
 export class CacheService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(CacheService.name);
   private readonly memory = new Map<string, MemoryEntry>();
+  private readonly memorySets = new Map<string, MemorySetEntry>();
   private redis: Redis | null = null;
   private redisReady = false;
   private readonly keyPrefix = 'openlms:';
@@ -219,6 +225,7 @@ export class CacheService implements OnModuleInit, OnModuleDestroy {
           `Redis INCR failed for ${key}: ${err instanceof Error ? err.message : String(err)}`,
         );
       }
+
     }
 
     const existing = this.memory.get(fullKey);
@@ -234,5 +241,39 @@ export class CacheService implements OnModuleInit, OnModuleDestroy {
     const next = (Number(JSON.parse(existing.value)) || 0) + 1;
     existing.value = JSON.stringify(next);
     return next;
+  }
+
+  async addToSet(
+    key: string,
+    member: string,
+    ttlSeconds: number,
+  ): Promise<boolean> {
+    const fullKey = this.namespacedKey(key);
+    if (this.redis && this.redisReady) {
+      try {
+        const inserted = await this.redis.sadd(fullKey, member);
+        if (inserted === 1) {
+          await this.redis.expire(fullKey, ttlSeconds);
+        }
+        return inserted === 1;
+      } catch (err) {
+        this.logger.warn(
+          `Redis SADD failed for ${key}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+
+    const now = Date.now();
+    let entry = this.memorySets.get(fullKey);
+    if (!entry || now > entry.expiresAt) {
+      entry = {
+        values: new Set<string>(),
+        expiresAt: now + ttlSeconds * 1000,
+      };
+      this.memorySets.set(fullKey, entry);
+    }
+    const size = entry.values.size;
+    entry.values.add(member);
+    return entry.values.size > size;
   }
 }

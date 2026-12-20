@@ -10,6 +10,7 @@ interface AuthCheckoutModalProps {
   setModalOpen: (open: boolean) => void;
   actor: LandingActor | null;
   pendingPlan: PlanEntitlements | null;
+  billingCycle?: 'monthly' | 'annual';
   authMode: 'login' | 'register';
   setAuthMode: (mode: 'login' | 'register') => void;
   firstName: string;
@@ -25,7 +26,11 @@ interface AuthCheckoutModalProps {
   setError: (v: string | null) => void;
   appConsoleUrl: string;
   onAuthSubmit: (e: React.FormEvent) => Promise<void>;
-  onStartCheckout: (plan: PlanEntitlements, actor: LandingActor) => Promise<void>;
+  onStartCheckout: (
+    plan: PlanEntitlements,
+    actor: LandingActor,
+    billingCycle?: 'monthly' | 'annual',
+  ) => Promise<void>;
 }
 
 export function AuthCheckoutModal({
@@ -33,6 +38,7 @@ export function AuthCheckoutModal({
   setModalOpen,
   actor,
   pendingPlan,
+  billingCycle = 'monthly',
   authMode,
   setAuthMode,
   firstName,
@@ -51,6 +57,11 @@ export function AuthCheckoutModal({
   onStartCheckout,
 }: AuthCheckoutModalProps) {
   if (!modalOpen) return null;
+  const price = pendingPlan
+    ? billingCycle === 'annual'
+      ? pendingPlan.annualPriceInr
+      : pendingPlan.monthlyPriceInr
+    : 0;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
@@ -66,10 +77,10 @@ export function AuthCheckoutModal({
             </h3>
             <p className="mt-1 text-xs text-slate-600">
               {actor && pendingPlan
-                ? `Logged in as ${actor.email}. Complete ₹${pendingPlan.monthlyPriceInr.toLocaleString('en-IN')}/mo checkout to activate on your account.`
+                ? `Logged in as ${actor.email}. Complete your ${billingCycle} checkout to activate this plan.`
                 : pendingPlan
                   ? `Sign in or create an account first to activate ${pendingPlan.label}.`
-                  : 'Uses your unified ClassRoot / OpenLMS account.'}
+                  : 'Uses your ClassRoot account.'}
             </p>
           </div>
           <button
@@ -87,8 +98,11 @@ export function AuthCheckoutModal({
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-700">
               <p className="font-semibold text-slate-900">
                 {pendingPlan.label} Plan — ₹
-                {pendingPlan.monthlyPriceInr.toLocaleString('en-IN')}/month
+                {price.toLocaleString('en-IN')}/{billingCycle === 'annual' ? 'year' : 'month'}
               </p>
+              {price > 0 ? (
+                <p className="mt-1 text-slate-600">+ 18% GST at checkout</p>
+              ) : null}
               <p className="mt-1">{pendingPlan.tagline}</p>
             </div>
 
@@ -101,7 +115,9 @@ export function AuthCheckoutModal({
             <button
               type="button"
               disabled={busy}
-              onClick={() => void onStartCheckout(pendingPlan, actor)}
+              onClick={() =>
+                void onStartCheckout(pendingPlan, actor, billingCycle)
+              }
               className="w-full rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
             >
               {busy

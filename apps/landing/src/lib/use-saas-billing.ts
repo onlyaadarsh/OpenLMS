@@ -11,17 +11,17 @@ import {
 } from '@openlms/types';
 
 export const SAAS_PLANS: PlanEntitlements[] = [
-  PLAN_ENTITLEMENTS[TenantPlan.DEMO],
+  PLAN_ENTITLEMENTS[TenantPlan.FREE],
   PLAN_ENTITLEMENTS[TenantPlan.STARTER],
   PLAN_ENTITLEMENTS[TenantPlan.PRO],
-  PLAN_ENTITLEMENTS[TenantPlan.PLATINUM],
+  PLAN_ENTITLEMENTS[TenantPlan.SCALE],
 ];
 
 const FALLBACK_PLAN_RANK: Record<CanonicalTenantPlan, number> = {
-  [TenantPlan.DEMO]: 0,
+  [TenantPlan.FREE]: 0,
   [TenantPlan.STARTER]: 1,
   [TenantPlan.PRO]: 2,
-  [TenantPlan.PLATINUM]: 3,
+  [TenantPlan.SCALE]: 3,
 };
 
 export interface LandingActor {
@@ -59,7 +59,9 @@ export function resolvePlanFromCatalog(
   const key = normalizePlanKey(planRaw);
   const direct = catalog.find((item) => item.plan === key);
   if (direct) return direct;
-  const fallback = catalog.find((item) => item.isDefault || item.plan === TenantPlan.DEMO);
+  const fallback = catalog.find(
+    (item) => item.isDefault || item.plan === TenantPlan.FREE,
+  );
   return fallback || catalog[0] || PLAN_ENTITLEMENTS[normalizeTenantPlan(planRaw)];
 }
 
@@ -68,7 +70,7 @@ export function formatPlanLabel(
   catalog: PlanEntitlements[] = SAAS_PLANS,
 ): string {
   const key = normalizePlanKey(plan);
-  if (key === TenantPlan.DEMO) {
+  if (key === TenantPlan.FREE) {
     return 'Free';
   }
   const matched = catalog.find((item) => item.plan === key);
@@ -80,8 +82,8 @@ export function formatPlanLabel(
       return 'Starter';
     case TenantPlan.PRO:
       return 'Pro';
-    case TenantPlan.PLATINUM:
-      return 'Platinum';
+    case TenantPlan.SCALE:
+      return 'Scale';
     default:
       return key
         .split('-')
@@ -141,14 +143,14 @@ export function getUpgradeHighlights(
   }
 
   if (target.maxVideos === null && current.maxVideos !== null) {
-    deltas.push(`Unlimited HLS videos (up from ${current.maxVideos})`);
+    deltas.push(`Unlimited hosted videos (up from ${current.maxVideos})`);
   } else if (
     target.maxVideos !== null &&
     current.maxVideos !== null &&
     target.maxVideos > current.maxVideos
   ) {
     deltas.push(
-      `Up to ${target.maxVideos} HLS videos (up from ${current.maxVideos})`,
+      `Up to ${target.maxVideos} hosted videos (up from ${current.maxVideos})`,
     );
   }
 
@@ -159,11 +161,7 @@ export function getUpgradeHighlights(
   }
 
   if (target.customDomains && !current.customDomains) {
-    deltas.push('White-label custom domains (CNAME + automated SSL)');
-  }
-
-  if (target.edgeHosting && !current.edgeHosting) {
-    deltas.push('Global Vercel Edge CDN storefront routing');
+    deltas.push('Custom domain with automatic SSL');
   }
 
   return deltas;
@@ -235,6 +233,9 @@ export function useSaasBilling(initialPlans?: PlanEntitlements[]) {
 
   const [modalOpen, setModalOpen] = useState(false);
   const [pendingPlan, setPendingPlan] = useState<PlanEntitlements | null>(null);
+  const [pendingBillingCycle, setPendingBillingCycle] = useState<
+    'monthly' | 'annual'
+  >('monthly');
   const [authMode, setAuthMode] = useState<'login' | 'register'>('register');
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
@@ -351,6 +352,7 @@ export function useSaasBilling(initialPlans?: PlanEntitlements[]) {
   const startCheckoutForActor = async (
     plan: PlanEntitlements,
     currentActor: LandingActor,
+    billingCycle: 'monthly' | 'annual' = 'monthly',
   ) => {
     setBusy(true);
     setError(null);
@@ -361,6 +363,7 @@ export function useSaasBilling(initialPlans?: PlanEntitlements[]) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           plan: plan.plan,
+          billingCycle,
           ...(upgradeTenantId ? { tenantId: upgradeTenantId } : {}),
           customerName:
             `${currentActor.firstName || ''} ${currentActor.lastName || ''}`.trim() ||
@@ -472,9 +475,13 @@ export function useSaasBilling(initialPlans?: PlanEntitlements[]) {
     }
   };
 
-  const handlePlanSelect = (plan: PlanEntitlements) => {
+  const handlePlanSelect = (
+    plan: PlanEntitlements,
+    billingCycle: 'monthly' | 'annual' = 'monthly',
+  ) => {
     setError(null);
     setPendingPlan(plan);
+    setPendingBillingCycle(billingCycle);
     setModalOpen(true);
   };
 
@@ -518,9 +525,13 @@ export function useSaasBilling(initialPlans?: PlanEntitlements[]) {
       if (
         pendingPlan &&
         !pendingPlan.isDefault &&
-        pendingPlan.plan !== TenantPlan.DEMO
+        pendingPlan.plan !== TenantPlan.FREE
       ) {
-        await startCheckoutForActor(pendingPlan, freshActor);
+        await startCheckoutForActor(
+          pendingPlan,
+          freshActor,
+          pendingBillingCycle,
+        );
       } else {
         setModalOpen(false);
       }
@@ -552,6 +563,7 @@ export function useSaasBilling(initialPlans?: PlanEntitlements[]) {
     modalOpen,
     setModalOpen,
     pendingPlan,
+    pendingBillingCycle,
     authMode,
     setAuthMode,
     firstName,

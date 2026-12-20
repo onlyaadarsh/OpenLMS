@@ -128,6 +128,48 @@ export class CourseService {
     }
   }
 
+  private async assertCoursePublishCapacity(
+    tenantId: string,
+    courseId: string,
+  ): Promise<void> {
+    const rawFlag = process.env.SAAS_PLANS_ENABLED;
+    const saasPlansEnabled =
+      rawFlag !== undefined && rawFlag !== ''
+        ? rawFlag.toLowerCase() === 'true'
+        : process.env.NODE_ENV === 'test';
+    if (
+      !saasPlansEnabled ||
+      !this.tenantRepository ||
+      typeof this.courseRepository.countByTenant !== 'function'
+    ) {
+      return;
+    }
+
+    const [tenant, course] = await Promise.all([
+      this.tenantRepository.findByIdLean(tenantId),
+      this.courseRepository.findByIdInTenant(tenantId, courseId),
+    ]);
+    if (!course) throw new NotFoundException('Course not found');
+    if (course.status === CoursePublishStatus.PUBLISHED) return;
+
+    const entitlements = this.planCatalogService
+      ? await this.planCatalogService.getPlanEntitlements(tenant?.plan)
+      : getPlanEntitlements(tenant?.plan);
+    if (entitlements.maxCoursesPerAcademy === null) return;
+
+    const currentCount = await this.courseRepository.countByTenant(tenantId);
+    if (currentCount >= entitlements.maxCoursesPerAcademy) {
+      throw new ForbiddenException({
+        message: `Course limit reached (${currentCount}/${entitlements.maxCoursesPerAcademy}) on the ${entitlements.label} plan. Upgrade your plan to publish another course.`,
+        code: 'PLAN_LIMIT_REACHED',
+        limitType: 'courses',
+        plan: entitlements.plan,
+        currentCount,
+        maxAllowed: entitlements.maxCoursesPerAcademy,
+      });
+    }
+  }
+
   async createCourse(
     tenantId: string,
     instructorId: string,
@@ -229,6 +271,7 @@ export class CourseService {
   }
 
   async publishCourse(tenantId: string, courseId: string) {
+    await this.assertCoursePublishCapacity(tenantId, courseId);
     const published = await this.updateCourse(tenantId, courseId, {
       status: CoursePublishStatus.PUBLISHED,
     });

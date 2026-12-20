@@ -18,6 +18,8 @@ import {
   PaymentProviderId,
   PaymentRoutingMode,
   Permission,
+  PLANS,
+  ADDITIONAL_STUDENT_PACK,
   PreviewEmailInputSchema,
   resolvePermissionsForRoles,
   TenantRole,
@@ -25,9 +27,46 @@ import {
   UpdateAiConfigInputSchema,
   UpdatePaymentGatewayConfigSchema,
   VideoProcessingStatus,
+  normalizePlanKey,
 } from '../index';
 
 describe('@openlms/types contracts', () => {
+  it('exposes the finalized shared plans and preserves legacy plan aliases', () => {
+    expect(Object.values(PLANS).map((plan) => plan.plan)).toEqual([
+      'free',
+      'starter',
+      'pro',
+      'scale',
+    ]);
+    expect(PLANS.starter).toMatchObject({
+      monthlyPriceInr: 999,
+      annualPriceInr: 9999,
+      maxAcademies: 1,
+      maxCoursesPerAcademy: 10,
+      maxActiveStudentsPerMonth: 250,
+      maxHostedVideosPerAcademy: 50,
+      maxVideoFileSizeBytes: 500 * 1024 * 1024,
+      commissionPercent: 0,
+    });
+    expect(PLANS.pro).toMatchObject({
+      monthlyPriceInr: 2499,
+      annualPriceInr: 24999,
+      maxVideoFileSizeBytes: 1024 ** 3,
+    });
+    expect(PLANS.scale).toMatchObject({
+      monthlyPriceInr: 5999,
+      annualPriceInr: 59999,
+      maxCoursesPerAcademy: null,
+      maxVideoFileSizeBytes: 2 * 1024 ** 3,
+    });
+    expect(ADDITIONAL_STUDENT_PACK).toEqual({
+      studentCount: 1000,
+      monthlyPriceInr: 999,
+    });
+    expect(normalizePlanKey('demo')).toBe('free');
+    expect(normalizePlanKey('platinum')).toBe('scale');
+  });
+
   it('validates tenant creation slugs cleanly', () => {
     const valid = CreateTenantSchema.parse({
       name: 'Leadership Hub',
