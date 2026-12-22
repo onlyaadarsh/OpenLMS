@@ -57,6 +57,12 @@ export default function ContactPage() {
         <p className="mt-2">
           Business name: BILLIONLOGIC LAB
           <br />
+          Legal Name: AADARSH KUMAR
+          <br />
+          Email Address: aadarshsingh121@gmail.com
+          <br />
+          Phone Number: +91 9631526557
+          <br />
           Product: ClassRoot
           <br />
           Website:{' '}
