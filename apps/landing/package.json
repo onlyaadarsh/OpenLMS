@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@openlms/types": "workspace:*",
+    "@vercel/analytics": "^2.0.1",
     "lucide-react": "^1.88.0",
     "next": "^15.1.0",
     "react": "^19.0.0",
