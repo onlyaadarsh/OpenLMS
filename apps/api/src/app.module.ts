@@ -46,6 +46,7 @@ import { WorkspaceModule } from './modules/workspace/workspace.module';
           .valid('development', 'production', 'test', 'provision')
           .default('development'),
         PORT: Joi.number().port().default(4000),
+        CONTACT_INBOX_EMAIL: Joi.string().allow('').optional(),
       }),
     }),
     CacheModule,

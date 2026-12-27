@@ -10,10 +10,293 @@ html {
   scroll-behavior: smooth;
 }
 
+body {
+  background-color: var(--color-canvas);
+  color: var(--color-ink-primary);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Architectural hairline grid — driven by theme.config.ts */
+.bg-architectural-grid {
+  background-image:
+    linear-gradient(90deg, rgb(var(--rgb-grid-light) / 0.04) 1px, transparent 1px),
+    linear-gradient(rgb(var(--rgb-grid-light) / 0.04) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+.bg-dark-grid {
+  background-image:
+    linear-gradient(90deg, rgb(var(--rgb-grid-dark) / 0.045) 1px, transparent 1px),
+    linear-gradient(rgb(var(--rgb-grid-dark) / 0.045) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+/* Radial hero mesh glow — driven by theme.config.ts */
+.mesh-hero {
+  background:
+    radial-gradient(80% 55% at 50% -15%, rgb(var(--rgb-glow-primary) / 0.16), transparent 65%),
+    radial-gradient(45% 40% at 88% 18%, rgb(var(--rgb-glow-secondary) / 0.09), transparent 60%),
+    radial-gradient(40% 35% at 12% 24%, rgb(var(--rgb-glow-primary) / 0.08), transparent 60%);
+}
+
+.mask-radial-fade {
+  -webkit-mask-image: radial-gradient(85% 75% at 50% 35%, #000 45%, transparent 100%);
+  mask-image: radial-gradient(85% 75% at 50% 35%, #000 45%, transparent 100%);
+}
+
+/* Animated conic border beam badge — driven by theme.config.ts */
+@keyframes border-beam-spin {
+  0% {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  100% {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+.badge-border-beam {
+  background: rgb(var(--rgb-glow-primary) / 0.22);
+  border-radius: 9999px;
+  padding: 1.5px;
+  display: inline-flex;
+  position: relative;
+  overflow: hidden;
+}
+
+.badge-border-beam::before {
+  content: '';
+  aspect-ratio: 1;
+  width: 240%;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  background: conic-gradient(
+    transparent 0deg 210deg,
+    rgb(var(--rgb-glow-primary) / 0.95) 280deg,
+    var(--color-beam-highlight) 315deg,
+    var(--color-beam-trail) 340deg,
+    transparent 360deg
+  );
+  animation: 2.8s linear infinite border-beam-spin;
+}
+
+/* Hero entrance stagger */
+@keyframes hero-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.hero-enter {
+  opacity: 0;
+  animation: hero-fade-up 650ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.hero-delay-1 {
+  animation-delay: 80ms;
+}
+.hero-delay-2 {
+  animation-delay: 160ms;
+}
+.hero-delay-3 {
+  animation-delay: 240ms;
+}
+.hero-delay-4 {
+  animation-delay: 320ms;
+}
+.hero-delay-5 {
+  animation-delay: 420ms;
+}
+
+/* Scroll-triggered reveal */
+.reveal-item {
+  opacity: 0;
+  transform: translateY(18px);
+  transition:
+    opacity 600ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 600ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.reveal-item.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Feature tab panel transition */
+@keyframes tab-panel-fade {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.tab-panel-enter {
+  animation: tab-panel-fade 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Gentle ambient float for hero pills */
+@keyframes ambient-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+.pill-float {
+  animation: ambient-float 4.8s ease-in-out infinite;
+}
+
+.pill-float-slow {
+  animation: ambient-float 5.6s ease-in-out infinite;
+  animation-delay: 0.8s;
+}
+
+/* Smooth FAQ accordion expand/collapse */
+.faq-accordion-content {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.faq-accordion-content[data-open='true'] {
+  grid-template-rows: 1fr;
+}
+
+.faq-accordion-inner {
+  overflow: hidden;
+}
+
+/* Subtle sheen hover for primary CTA buttons */
+.cta-sheen {
+  position: relative;
+  overflow: hidden;
+}
+
+.cta-sheen::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    transparent 25%,
+    rgba(255, 255, 255, 0.16) 50%,
+    transparent 75%
+  );
+  transform: translateX(-100%);
+  transition: transform 650ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.cta-sheen:hover::after {
+  transform: translateX(100%);
+}
+
+/* Shimmering gradient style for the Upgrade button — driven by theme.config.ts */
+@keyframes upgrade-shine-sweep {
+  0%,
+  55% {
+    transform: translateX(-140%) skewX(-18deg);
+  }
+  100% {
+    transform: translateX(220%) skewX(-18deg);
+  }
+}
+
+.upgrade-btn-shine {
+  position: relative;
+  overflow: hidden;
+  background-image: linear-gradient(
+    115deg,
+    rgb(var(--rgb-brand-700)) 0%,
+    rgb(var(--rgb-brand-600)) 50%,
+    rgb(var(--rgb-accent-600)) 100%
+  );
+  box-shadow:
+    0 4px 16px -4px rgb(var(--rgb-glow-primary) / 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.upgrade-btn-shine::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 55%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.42),
+    transparent
+  );
+  animation: upgrade-shine-sweep 3.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  pointer-events: none;
+}
+
+.upgrade-btn-shine:hover {
+  box-shadow:
+    0 6px 22px -4px rgb(var(--rgb-glow-primary) / 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+/* Commission calculator range slider — driven by theme.config.ts */
+input[type='range'].lms-slider {
+  appearance: none;
+  background: rgb(var(--rgb-line));
+  border-radius: 9999px;
+  outline: none;
+  width: 100%;
+  height: 6px;
+}
+
+input[type='range'].lms-slider::-webkit-slider-thumb {
+  appearance: none;
+  cursor: pointer;
+  background: rgb(var(--rgb-ink-950));
+  border: 3px solid rgb(var(--rgb-brand-500));
+  border-radius: 9999px;
+  width: 20px;
+  height: 20px;
+  transition: transform 0.15s ease;
+  box-shadow: 0 2px 8px rgb(var(--rgb-ink-950) / 0.25);
+}
+
+input[type='range'].lms-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.12);
+}
+
+input[type='range'].lms-slider::-moz-range-thumb {
+  cursor: pointer;
+  background: rgb(var(--rgb-ink-950));
+  border: 3px solid rgb(var(--rgb-brand-500));
+  border-radius: 9999px;
+  width: 20px;
+  height: 20px;
+  box-shadow: 0 2px 8px rgb(var(--rgb-ink-950) / 0.25);
+}
+
+/* Smooth billing cycle price entrance */
 @keyframes billing-price-enter {
   from {
     opacity: 0;
-    transform: translateY(5px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
@@ -22,11 +305,33 @@ html {
 }
 
 .billing-price-enter {
-  animation: billing-price-enter 240ms ease-out both;
+  animation: billing-price-enter 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .badge-border-beam::before,
+  .hero-enter,
+  .pill-float,
+  .pill-float-slow,
+  .tab-panel-enter,
   .billing-price-enter {
-    animation: none;
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+  .reveal-item {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+  .faq-accordion-content {
+    transition: none !important;
+  }
+  .cta-sheen::after,
+  .upgrade-btn-shine::after {
+    display: none;
   }
 }

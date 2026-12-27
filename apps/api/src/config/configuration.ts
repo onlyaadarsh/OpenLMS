@@ -46,4 +46,10 @@ export const config = () => ({
     AWS_REGION: process.env.AWS_REGION,
     AWS_BUCKET_NAME: process.env.AWS_BUCKET_NAME,
   },
+  contact: {
+    inboxEmails: (process.env.CONTACT_INBOX_EMAIL ?? '')
+      .split(',')
+      .map((addr) => addr.trim())
+      .filter(Boolean),
+  },
 });

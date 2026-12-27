@@ -72,6 +72,14 @@ export const VerifyTenantSmtpInputSchema = z.object({
     .optional(),
 });
 
+export const PublicContactInquirySchema = z.object({
+  name: z.string().trim().min(2).max(120),
+  email: z.string().trim().email().max(180),
+  phone: z.string().trim().max(40).optional(),
+  topic: z.string().trim().max(80).optional(),
+  message: z.string().trim().min(10).max(3000),
+});
+
 export const CertificateDetailSchema = z.object({
   id: z.string(),
   tenantId: z.string(),
@@ -112,6 +120,9 @@ export type PublicCertificateVerification = z.infer<
 >;
 export type TenantSmtpConfigInput = z.infer<typeof TenantSmtpConfigInputSchema>;
 export type VerifyTenantSmtpInput = z.infer<typeof VerifyTenantSmtpInputSchema>;
+export type PublicContactInquiryInput = z.infer<
+  typeof PublicContactInquirySchema
+>;
 
 export interface TenantSmtpConfigSummary {
   configured: boolean;

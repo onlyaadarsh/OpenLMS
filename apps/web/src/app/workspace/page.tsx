@@ -19,6 +19,7 @@ import {
   PlayCircle,
   Plus,
   Sparkles,
+  Users,
 } from 'lucide-react';
 import {
   PLAN_ENTITLEMENTS,
@@ -644,18 +645,27 @@ function WorkspaceConsoleContent() {
                       </div>
                     </CardHeader>
 
-                    <CardContent className="space-y-4 text-sm">
-                      <div className="grid gap-3 rounded-xl border border-border bg-muted/30 p-4 sm:grid-cols-3">
-                        <div className="space-y-2">
-                          <div className="flex items-center justify-between text-xs">
-                            <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-                              <GraduationCap className="h-3.5 w-3.5 text-primary" />
-                              Programs
+                    <CardContent className="space-y-3 text-sm">
+                      <div className="space-y-3.5 rounded-xl border border-border bg-muted/30 p-4">
+                        {/* Programs */}
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-3 text-xs">
+                            <span className="inline-flex min-w-0 items-center gap-2 font-medium text-muted-foreground">
+                              <GraduationCap className="h-3.5 w-3.5 shrink-0 text-primary" />
+                              <span className="truncate">Programs</span>
                             </span>
-                            <span className="font-semibold text-foreground">
-                              {saasPlansEnabled
-                                ? `${ws.usage.coursesCount} / ${ws.entitlements.maxCourses ?? '∞'}`
-                                : ws.usage.coursesCount}
+                            <span className="shrink-0 whitespace-nowrap font-semibold tabular-nums text-foreground">
+                              {saasPlansEnabled ? (
+                                <>
+                                  {ws.usage.coursesCount}
+                                  <span className="font-normal text-muted-foreground">
+                                    {' '}
+                                    / {ws.entitlements.maxCourses ?? '∞'}
+                                  </span>
+                                </>
+                              ) : (
+                                ws.usage.coursesCount
+                              )}
                             </span>
                           </div>
 
@@ -674,20 +684,33 @@ function WorkspaceConsoleContent() {
                           )}
                         </div>
 
-                        <div className="space-y-2">
-                          <div className="flex items-center justify-between text-xs">
-                            <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-                              <Film className="h-3.5 w-3.5 text-primary" />
-                              {saasPlansEnabled
-                                ? `Videos (max ${formatUploadCap(ws.entitlements.maxVideoBytes)})`
-                                : 'Videos'}
+                        {/* Videos */}
+                        <div className="space-y-1.5 border-t border-border/60 pt-3">
+                          <div className="flex items-center justify-between gap-3 text-xs">
+                            <span className="inline-flex min-w-0 items-center gap-2 font-medium text-muted-foreground">
+                              <Film className="h-3.5 w-3.5 shrink-0 text-primary" />
+                              <span className="truncate">Videos</span>
+                              {saasPlansEnabled ? (
+                                <span className="shrink-0 rounded-md bg-background px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground ring-1 ring-border">
+                                  {formatUploadCap(ws.entitlements.maxVideoBytes)} max
+                                </span>
+                              ) : null}
                             </span>
-                            <span className="font-semibold text-foreground">
-                              {saasPlansEnabled
-                                ? `${ws.usage.videosCount} / ${ws.entitlements.maxVideos ?? '∞'}`
-                                : ws.usage.videosCount}
+                            <span className="shrink-0 whitespace-nowrap font-semibold tabular-nums text-foreground">
+                              {saasPlansEnabled ? (
+                                <>
+                                  {ws.usage.videosCount}
+                                  <span className="font-normal text-muted-foreground">
+                                    {' '}
+                                    / {ws.entitlements.maxVideos ?? '∞'}
+                                  </span>
+                                </>
+                              ) : (
+                                ws.usage.videosCount
+                              )}
                             </span>
                           </div>
+
                           {saasPlansEnabled ? (
                             ws.entitlements.maxVideos !== null ? (
                               <Progress value={videoPct} className="h-1.5" />
@@ -703,17 +726,25 @@ function WorkspaceConsoleContent() {
                           )}
                         </div>
 
+                        {/* Active Students */}
                         {saasPlansEnabled ? (
-                          <div className="space-y-2">
-                            <div className="flex items-center justify-between text-xs">
-                              <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-                                <GraduationCap className="h-3.5 w-3.5 text-primary" />
-                                Active Students
+                          <div className="space-y-1.5 border-t border-border/60 pt-3">
+                            <div className="flex items-center justify-between gap-3 text-xs">
+                              <span className="inline-flex min-w-0 items-center gap-2 font-medium text-muted-foreground">
+                                <Users className="h-3.5 w-3.5 shrink-0 text-primary" />
+                                <span className="truncate">Active Students</span>
+                                <span className="shrink-0 rounded-md bg-background px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground ring-1 ring-border">
+                                  Monthly
+                                </span>
                               </span>
-                              <span className="font-semibold text-foreground">
-                                {studentQuota?.activeStudentsUsed ?? 0} /{' '}
-                                {studentQuota?.activeStudentsMax ??
-                                  accountEntitlements.maxActiveStudentsPerMonth}
+                              <span className="shrink-0 whitespace-nowrap font-semibold tabular-nums text-foreground">
+                                {studentQuota?.activeStudentsUsed ?? 0}
+                                <span className="font-normal text-muted-foreground">
+                                  {' '}
+                                  /{' '}
+                                  {studentQuota?.activeStudentsMax ??
+                                    accountEntitlements.maxActiveStudentsPerMonth}
+                                </span>
                               </span>
                             </div>
                             {(() => {
@@ -766,11 +797,7 @@ function WorkspaceConsoleContent() {
                                     <p className="text-[11px] text-amber-700 dark:text-amber-400">
                                       Your 72-hour grace period is active.
                                     </p>
-                                  ) : (
-                                    <p className="text-[11px] text-muted-foreground">
-                                      Monthly allowance
-                                    </p>
-                                  )}
+                                  ) : null}
                                 </>
                               );
                             })()}

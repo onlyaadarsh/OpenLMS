@@ -12,6 +12,7 @@ import sharp from 'sharp';
 import {
   EmailTemplateType,
   PreviewEmailInput,
+  PublicContactInquiryInput,
   TenantSmtpConfigInput,
   TenantSmtpConfigSummary,
 } from '@openlms/types';
@@ -822,6 +823,92 @@ export class NotificationService {
       const message =
         err instanceof Error ? err.message : 'SMTP delivery failed';
       this.logger.warn(`Failed sending password reset email to ${email}: ${message}`);
+      return { status: EmailDeliveryStatus.FAILED, error_message: message };
+    }
+  }
+
+  private escapeHtml(value: string): string {
+    return value
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  async sendPublicContactInquiry(input: PublicContactInquiryInput) {
+    const recipients =
+      this.configService?.get<string[]>('contact.inboxEmails') ?? [];
+
+    if (recipients.length === 0) {
+      this.logger.warn(
+        `CONTACT_INBOX_EMAIL is not configured — cannot route inquiry from ${input.email}`,
+      );
+      return {
+        status: EmailDeliveryStatus.FAILED,
+        error_message: 'Contact inbox email is not configured.',
+      };
+    }
+
+    const safeTopic = input.topic?.trim() || 'General Enquiry';
+    const subject = `[ClassRoot Contact] ${safeTopic} — ${input.name}`;
+    const text = [
+      `New contact inquiry from ClassRoot`,
+      ``,
+      `Name: ${input.name}`,
+      `Email: ${input.email}`,
+      input.phone ? `Phone / WhatsApp: ${input.phone}` : null,
+      `Topic: ${safeTopic}`,
+      ``,
+      `Message:`,
+      input.message,
+    ]
+      .filter((line) => line !== null)
+      .join('\n');
+
+    const html = `
+      <div style="font-family:Inter,system-ui,-apple-system,sans-serif;max-width:600px;margin:0 auto;padding:24px;background:#fafafa;color:#09090b;">
+        <div style="background:#ffffff;border:1px solid #e4e4e7;border-radius:16px;padding:24px;">
+          <p style="margin:0 0 8px;font-size:12px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#059669;">ClassRoot Contact Inquiry</p>
+          <h2 style="margin:0 0 20px;font-size:20px;color:#09090b;">${this.escapeHtml(safeTopic)}</h2>
+          <table style="width:100%;border-collapse:collapse;font-size:14px;">
+            <tr><td style="padding:6px 0;color:#71717b;width:140px;">Name</td><td style="padding:6px 0;font-weight:600;color:#09090b;">${this.escapeHtml(input.name)}</td></tr>
+            <tr><td style="padding:6px 0;color:#71717b;">Email</td><td style="padding:6px 0;"><a href="mailto:${this.escapeHtml(input.email)}" style="color:#059669;">${this.escapeHtml(input.email)}</a></td></tr>
+            ${input.phone ? `<tr><td style="padding:6px 0;color:#71717b;">Phone / WhatsApp</td><td style="padding:6px 0;color:#09090b;">${this.escapeHtml(input.phone)}</td></tr>` : ''}
+          </table>
+          <div style="margin-top:20px;padding:16px;background:#f4f4f5;border-radius:12px;font-size:14px;line-height:1.6;color:#18181b;white-space:pre-wrap;">${this.escapeHtml(input.message)}</div>
+        </div>
+      </div>
+    `;
+
+    if (!this.transporter) {
+      this.logger.log(
+        `SMTP_HOST not set — simulated contact inquiry from ${input.email} to ${recipients.join(', ')}`,
+      );
+      return { status: EmailDeliveryStatus.SIMULATED };
+    }
+
+    const fromAddress =
+      this.configService?.get<string>('SMTP_FROM') ??
+      process.env.SMTP_FROM ??
+      'noreply@openlms.local';
+
+    try {
+      await this.transporter.sendMail({
+        from: `ClassRoot <${fromAddress}>`,
+        to: recipients,
+        replyTo: input.email,
+        subject,
+        text,
+        html,
+      });
+      return { status: EmailDeliveryStatus.SENT };
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'SMTP delivery failed';
+      this.logger.warn(
+        `Failed sending contact inquiry from ${input.email}: ${message}`,
+      );
       return { status: EmailDeliveryStatus.FAILED, error_message: message };
     }
   }

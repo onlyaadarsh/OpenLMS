@@ -2,24 +2,27 @@ import type { Metadata } from 'next';
 import { PolicyLayout } from '@/components/PolicyLayout';
 
 export const metadata: Metadata = {
-  title: 'Refunds & Cancellations | ClassRoot',
+  title: 'Refunds & Cancellations',
   description: 'Refund and subscription cancellation policy for ClassRoot.',
+  alternates: {
+    canonical: '/refunds',
+  },
 };
 
 export default function RefundsPage() {
   return (
     <PolicyLayout title="Refunds &amp; Cancellations">
       <p>
-        This policy applies to ClassRoot subscriptions sold by BILLIONLOGIC LAB.
+        This policy applies to ClassRoot subscriptions sold by BILLIONLOGIC LABS.
         Please review the plan and price shown at checkout before completing
         your purchase.
       </p>
 
       <section>
-        <h2 className="text-lg font-bold text-slate-900">Cancellation</h2>
+        <h2 className="text-lg font-bold text-ink-950">Cancellation</h2>
         <p className="mt-2">
           You may request cancellation at any time by emailing{' '}
-          <a className="text-indigo-600 hover:underline" href="mailto:help@billionlogic.com">
+          <a className="text-brand-700 hover:underline" href="mailto:help@billionlogic.com">
             help@billionlogic.com
           </a>{' '}
           from your account email. Cancellation stops renewal for future
@@ -29,7 +32,7 @@ export default function RefundsPage() {
       </section>
 
       <section>
-        <h2 className="text-lg font-bold text-slate-900">Refunds</h2>
+        <h2 className="text-lg font-bold text-ink-950">Refunds</h2>
         <p className="mt-2">
           Subscription fees are generally non-refundable once a billing period
           has started, and we do not provide prorated refunds for unused time
@@ -40,7 +43,7 @@ export default function RefundsPage() {
         </p>
         <p className="mt-2">
           To request a review, email{' '}
-          <a className="text-indigo-600 hover:underline" href="mailto:help@billionlogic.com">
+          <a className="text-brand-700 hover:underline" href="mailto:help@billionlogic.com">
             help@billionlogic.com
           </a>{' '}
           with your account email, payment date, amount, and transaction or order
@@ -51,10 +54,10 @@ export default function RefundsPage() {
       </section>
 
       <section>
-        <h2 className="text-lg font-bold text-slate-900">Contact</h2>
+        <h2 className="text-lg font-bold text-ink-950">Contact</h2>
         <p className="mt-2">
-          For cancellation or refund questions, contact BILLIONLOGIC LAB at{' '}
-          <a className="text-indigo-600 hover:underline" href="mailto:help@billionlogic.com">
+          For cancellation or refund questions, contact BILLIONLOGIC LABS at{' '}
+          <a className="text-brand-700 hover:underline" href="mailto:help@billionlogic.com">
             help@billionlogic.com
           </a>
           .
