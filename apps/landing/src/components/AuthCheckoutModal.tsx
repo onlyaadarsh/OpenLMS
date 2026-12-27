@@ -4,6 +4,7 @@ import React from 'react';
 import { X } from 'lucide-react';
 import type { PlanEntitlements } from '@openlms/types';
 import type { LandingActor } from '@/lib/use-saas-billing';
+import { themeConfig } from '../../theme.config';
 
 interface AuthCheckoutModalProps {
   modalOpen: boolean;
@@ -64,29 +65,29 @@ export function AuthCheckoutModal({
     : 0;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink-950/60 p-4 backdrop-blur-sm">
+      <div className="w-full max-w-md rounded-2xl border border-line bg-surface p-6 shadow-mockup">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h3 className="text-lg font-bold text-slate-900">
+            <h3 className="font-display text-lg font-bold text-ink-950">
               {actor && pendingPlan
                 ? `Upgrade to ${pendingPlan.label}`
                 : authMode === 'login'
-                  ? 'Sign in to ClassRoot'
-                  : 'Create ClassRoot Account'}
+                  ? `Sign in to ${themeConfig.brand.name}`
+                  : `Create ${themeConfig.brand.name} Account`}
             </h3>
-            <p className="mt-1 text-xs text-slate-600">
+            <p className="mt-1 text-xs text-ink-600">
               {actor && pendingPlan
                 ? `Logged in as ${actor.email}. Complete your ${billingCycle} checkout to activate this plan.`
                 : pendingPlan
                   ? `Sign in or create an account first to activate ${pendingPlan.label}.`
-                  : 'Uses your ClassRoot account.'}
+                  : `Uses your ${themeConfig.brand.name} account.`}
             </p>
           </div>
           <button
             type="button"
             onClick={() => setModalOpen(false)}
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            className="rounded-lg p-1 text-ink-400 transition hover:bg-ink-100 hover:text-ink-800"
             aria-label="Close modal"
           >
             <X className="h-4 w-4" />
@@ -95,19 +96,20 @@ export function AuthCheckoutModal({
 
         {actor && pendingPlan ? (
           <div className="mt-6 space-y-4">
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-700">
-              <p className="font-semibold text-slate-900">
+            <div className="rounded-xl border border-line bg-canvas p-4 text-xs text-ink-700">
+              <p className="font-semibold text-ink-950">
                 {pendingPlan.label} Plan — ₹
-                {price.toLocaleString('en-IN')}/{billingCycle === 'annual' ? 'year' : 'month'}
+                {price.toLocaleString('en-IN')}/
+                {billingCycle === 'annual' ? 'year' : 'month'}
               </p>
               {price > 0 ? (
-                <p className="mt-1 text-slate-600">+ 18% GST at checkout</p>
+                <p className="mt-1 text-ink-600">+ 18% GST at checkout</p>
               ) : null}
               <p className="mt-1">{pendingPlan.tagline}</p>
             </div>
 
             {error ? (
-              <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+              <p className="rounded-lg border border-status-danger-border bg-status-danger-soft px-3 py-2 text-xs text-status-danger">
                 {error}
               </p>
             ) : null}
@@ -118,7 +120,7 @@ export function AuthCheckoutModal({
               onClick={() =>
                 void onStartCheckout(pendingPlan, actor, billingCycle)
               }
-              className="w-full rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+              className="w-full rounded-xl bg-brand-500 px-4 py-2.5 text-sm font-semibold text-ink-950 transition hover:bg-brand-400 disabled:opacity-60"
             >
               {busy
                 ? 'Starting Checkout...'
@@ -130,7 +132,7 @@ export function AuthCheckoutModal({
             {authMode === 'register' ? (
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700">
+                  <label className="block text-xs font-medium text-ink-700">
                     First Name
                   </label>
                   <input
@@ -138,25 +140,25 @@ export function AuthCheckoutModal({
                     minLength={2}
                     value={firstName}
                     onChange={(e) => setFirstName(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-600"
+                    className="mt-1 w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-ink-950 outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700">
+                  <label className="block text-xs font-medium text-ink-700">
                     Last Name
                   </label>
                   <input
                     required
                     value={lastName}
                     onChange={(e) => setLastName(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-600"
+                    className="mt-1 w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-ink-950 outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
                   />
                 </div>
               </div>
             ) : null}
 
             <div>
-              <label className="block text-xs font-medium text-slate-700">
+              <label className="block text-xs font-medium text-ink-700">
                 Email
               </label>
               <input
@@ -165,12 +167,12 @@ export function AuthCheckoutModal({
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="founder@domain.com"
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-600"
+                className="mt-1 w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-ink-950 outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-700">
+              <label className="block text-xs font-medium text-ink-700">
                 Password
               </label>
               <input
@@ -180,12 +182,12 @@ export function AuthCheckoutModal({
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-600"
+                className="mt-1 w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-ink-950 outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
               />
             </div>
 
             {error ? (
-              <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+              <p className="rounded-lg border border-status-danger-border bg-status-danger-soft px-3 py-2 text-xs text-status-danger">
                 {error}
               </p>
             ) : null}
@@ -193,7 +195,7 @@ export function AuthCheckoutModal({
             <button
               type="submit"
               disabled={busy}
-              className="w-full rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+              className="w-full rounded-xl bg-ink-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-ink-800 disabled:opacity-60"
             >
               {busy
                 ? 'Please wait...'
@@ -210,7 +212,7 @@ export function AuthCheckoutModal({
                 setError(null);
                 setAuthMode(authMode === 'login' ? 'register' : 'login');
               }}
-              className="w-full text-center text-xs text-slate-600 hover:text-slate-900"
+              className="w-full text-center text-xs text-ink-600 hover:text-ink-950"
             >
               {authMode === 'login'
                 ? "Don't have an account? Create one"

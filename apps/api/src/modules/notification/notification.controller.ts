@@ -18,6 +18,8 @@ import {
   Permission,
   PreviewEmailInput,
   PreviewEmailInputSchema,
+  PublicContactInquiryInput,
+  PublicContactInquirySchema,
   SendTestEmailInput,
   SendTestEmailInputSchema,
   TenantSmtpConfigInput,
@@ -52,6 +54,14 @@ export class NotificationController {
         this.configService?.get<string>('CLIENT_PAGE') ||
         process.env.CLIENT_HOMEPAGE,
     });
+  }
+
+  @Post('public/contact')
+  submitPublicContactInquiry(
+    @Body(new ZodValidationPipe(PublicContactInquirySchema))
+    body: PublicContactInquiryInput,
+  ) {
+    return this.notificationService.sendPublicContactInquiry(body);
   }
 
   @Post('preview')
