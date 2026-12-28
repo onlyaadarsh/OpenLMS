@@ -14,6 +14,7 @@ jest.mock('node:dns/promises', () => ({
 import {
   DomainType,
   PLANS,
+  SslStatus,
   TenantAccountType,
   TenantPlan,
   TenantRole,
@@ -542,5 +543,77 @@ describe('TenantService', () => {
       extraStudentPacks: 0,
     });
     expect(result.academies[0].activeStudentsMax).toBe(25);
+  });
+
+  it('uses CUSTOM_DOMAIN_TXT_PREFIX and blocks adding a second custom domain when one is already active', async () => {
+    const tenantId = new Types.ObjectId();
+    let tenantDomains: Array<Record<string, any>> = [
+      {
+        _id: new Types.ObjectId(),
+        host: 'thecoder.classroot.in',
+        type: 'subdomain',
+        is_primary: true,
+        dns_verified: true,
+        ssl_status: SslStatus.ACTIVE,
+      },
+    ];
+
+    const service = new TenantService(
+      {
+        findByIdLean: jest.fn(async () => ({
+          _id: tenantId,
+          slug: 'thecoder',
+          plan: TenantPlan.STARTER,
+        })),
+        findDomainsByTenantLean: jest.fn(async () => tenantDomains),
+        findDomainByHostLean: jest.fn(async () => null),
+        createDomain: jest.fn(async (doc: any) => ({
+          _id: new Types.ObjectId(),
+          ...doc,
+        })),
+      } as any,
+      {} as any,
+      {} as any,
+      cacheService,
+      new ConfigService({
+        PLATFORM_BASE_DOMAIN: 'classroot.in',
+        CUSTOM_DOMAINS_ENABLED: 'true',
+        CUSTOM_DOMAIN_TXT_PREFIX: 'classroot',
+      }),
+    );
+
+    const added = await service.addCustomDomain(String(tenantId), {
+      host: 'learn.thecoder.in',
+      isPrimary: false,
+    });
+    expect(added.dnsInstructions.txtRecordName).toBe(
+      '_classroot.learn.thecoder.in',
+    );
+    expect(added.dnsInstructions.txtRecordValue).toMatch(
+      /^classroot-verify=/,
+    );
+
+    const details = await service.getTenantDetails(String(tenantId));
+    expect(details.txtRecordPrefix).toBe('classroot');
+
+    // Once one custom domain is active & SSL active, adding another is blocked
+    tenantDomains = [
+      ...tenantDomains,
+      {
+        _id: new Types.ObjectId(),
+        host: 'learn.thecoder.in',
+        type: 'custom',
+        is_primary: false,
+        dns_verified: true,
+        ssl_status: SslStatus.ACTIVE,
+      },
+    ];
+
+    await expect(
+      service.addCustomDomain(String(tenantId), {
+        host: 'academy.thecoder.in',
+        isPrimary: false,
+      }),
+    ).rejects.toThrow(ConflictException);
   });
 });

@@ -229,6 +229,14 @@ export function useTenantUsage(tenantSlug?: string) {
     ? entitlements?.customAuthProviders !== false
     : true;
 
+  const paymentGatewaysAllowed = enforced
+    ? entitlements?.paymentGateways !== false
+    : true;
+
+  const whiteLabelSmtpAllowed = enforced
+    ? entitlements?.whiteLabelSmtp !== false
+    : true;
+
   return {
     loading,
     usageSummary,
@@ -239,6 +247,8 @@ export function useTenantUsage(tenantSlug?: string) {
     videoLimitReached,
     customDomainsAllowed,
     customAuthProvidersAllowed,
+    paymentGatewaysAllowed,
+    whiteLabelSmtpAllowed,
     maxVideoBytes: enforced ? entitlements?.maxVideoBytes : undefined,
     planLabel: usageSummary
       ? formatPlanBadgeLabel(usageSummary.plan, usageSummary.entitlements?.label)

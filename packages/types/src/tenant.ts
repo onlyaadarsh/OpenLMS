@@ -166,6 +166,8 @@ export const PlatformPlanDefinitionSchema = z.object({
   customDomains: z.boolean().default(false),
   edgeHosting: z.boolean().default(false),
   customAuthProviders: z.boolean().optional().default(true),
+  paymentGateways: z.boolean().optional().default(true),
+  whiteLabelSmtp: z.boolean().optional().default(true),
   hostingTarget: z.enum(['vps', 'vercel']).default('vps'),
   features: z.array(z.string().trim().min(1)).default([]),
   featureFlags: z.object({

@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as nodemailer from 'nodemailer';
 import { Types } from 'mongoose';
@@ -340,5 +340,83 @@ describe('NotificationService & Branded Email Builder', () => {
     } finally {
       createTransportSpy.mockRestore();
     }
+  });
+
+  it('blocks white-label SMTP on Free/Demo plans when SAAS_PLANS_ENABLED=true and falls back on downgrade', async () => {
+    let allowSmtp = false;
+    let currentPlan = 'free';
+    const tenantServiceMock: any = {
+      isSaasPlansEnabled: jest.fn(() => true),
+      getTenantDetails: jest.fn(async () => ({
+        plan: currentPlan,
+        entitlements: { whiteLabelSmtp: allowSmtp },
+      })),
+    };
+    const repoMock: any = {
+      findSmtpConfigByTenant: jest.fn(async () => ({
+        enabled: true,
+        smtp_host: 'smtp.resend.com',
+        smtp_port: 465,
+        smtp_secure: true,
+        smtp_username: 'resend',
+        smtp_password_encrypted: 'encrypted-secret',
+        from_email: 'hello@academy.in',
+        from_name: 'Academy',
+      })),
+      upsertSmtpConfig: jest.fn(async () => ({})),
+    };
+    const themeServiceMock: any = {
+      getPublishedTheme: jest.fn(async () => ({
+        theme: createDefaultThemeConfig('Free Academy'),
+        copy: {},
+      })),
+    };
+    const service = new NotificationService(
+      repoMock,
+      themeServiceMock,
+      new ConfigService({}),
+      undefined,
+      undefined,
+      undefined,
+      tenantServiceMock,
+    );
+
+    // 1. Blocked on Free plan
+    await expect(
+      service.upsertSmtpConfig(tenantId, {
+        enabled: true,
+        smtpHost: 'smtp.resend.com',
+        smtpPort: 465,
+        smtpSecure: true,
+        smtpUsername: 'resend',
+        smtpPassword: 'secret',
+        fromName: 'Free Academy',
+        fromEmail: 'hello@academy.in',
+      }),
+    ).rejects.toThrow(ForbiddenException);
+
+    await expect(
+      service.verifySmtpConfig(tenantId, 'owner@academy.in'),
+    ).rejects.toThrow(ForbiddenException);
+
+    // 2. Runtime send falls back when plan lacks whiteLabelSmtp
+    expect(await (service as any).resolveTenantMailTransport(tenantId)).toBeNull();
+
+    // 3. Allowed on Starter plan
+    allowSmtp = true;
+    currentPlan = 'starter';
+    await expect(
+      service.upsertSmtpConfig(tenantId, {
+        enabled: true,
+        smtpHost: 'smtp.resend.com',
+        smtpPort: 465,
+        smtpSecure: true,
+        smtpUsername: 'resend',
+        smtpPassword: 'secret',
+        fromName: 'Starter Academy',
+        fromEmail: 'hello@academy.in',
+      }),
+    ).resolves.toBeDefined();
+    expect(repoMock.upsertSmtpConfig).toHaveBeenCalledTimes(1);
   });
 });

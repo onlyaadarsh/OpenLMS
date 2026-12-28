@@ -8,12 +8,15 @@ import {
   ArrowLeft,
   ArrowUp,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Code2,
   ExternalLink,
   EyeOff,
   FileText,
   Globe,
   Layers,
+  Loader2,
   Lock,
   MoreHorizontal,
   Pencil,
@@ -71,6 +74,10 @@ export default function StudioCourseEditorPage() {
   const [error, setError] = useState<string | null>(null);
 
   const [moduleTitle, setModuleTitle] = useState('');
+  const [addingModule, setAddingModule] = useState(false);
+  const [collapsedModuleIds, setCollapsedModuleIds] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [draft, setDraft] = useState<EditableLessonDraft>(() =>
     createEmptyLessonDraft(''),
   );
@@ -120,25 +127,54 @@ export default function StudioCourseEditorPage() {
     loadRagStatus();
   }, [loadCourse, loadRagStatus]);
 
+  const toggleModuleExpanded = (moduleId: string) => {
+    setCollapsedModuleIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(moduleId)) {
+        next.delete(moduleId);
+      } else {
+        next.add(moduleId);
+      }
+      return next;
+    });
+  };
+
+  const expandModule = (moduleId: string) => {
+    setCollapsedModuleIds((prev) => {
+      if (!prev.has(moduleId)) return prev;
+      const next = new Set(prev);
+      next.delete(moduleId);
+      return next;
+    });
+  };
+
   const handleAddModule = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!courseId || !moduleTitle.trim()) return;
+    if (!courseId || !moduleTitle.trim() || addingModule) return;
     setError(null);
-    const res = await fetch(`/api/v1/courses/${courseId}/modules`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json', ...tenantHeaders },
-      body: JSON.stringify({ title: moduleTitle.trim() }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      setError(data.message || 'Unable to create module.');
-      return;
+    setAddingModule(true);
+    try {
+      const res = await fetch(`/api/v1/courses/${courseId}/modules`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', ...tenantHeaders },
+        body: JSON.stringify({ title: moduleTitle.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.message || 'Unable to create module.');
+        return;
+      }
+      setModuleTitle('');
+      setDraft((prev) => ({ ...prev, moduleId: data._id }));
+      expandModule(data._id);
+      setStatusMessage(`Added module "${data.title}".`);
+      await loadCourse();
+    } catch {
+      setError('Network error while creating module. Please try again.');
+    } finally {
+      setAddingModule(false);
     }
-    setModuleTitle('');
-    setDraft((prev) => ({ ...prev, moduleId: data._id }));
-    setStatusMessage(`Added module "${data.title}".`);
-    await loadCourse();
   };
 
   const handleDeleteModule = async (moduleId: string) => {
@@ -526,25 +562,67 @@ export default function StudioCourseEditorPage() {
         <div className="space-y-4 lg:col-span-5">
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">
-                Curriculum ({detail.modules.length}{' '}
-                {t('chapter.plural', 'Modules')})
-              </CardTitle>
-              <CardDescription>
-                Click any lesson to edit sections, upload media, or add coding
-                challenges.
-              </CardDescription>
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <CardTitle className="text-base">
+                    Curriculum ({detail.modules.length}{' '}
+                    {t('chapter.plural', 'Modules')})
+                  </CardTitle>
+                  <CardDescription className="mt-1">
+                    Click any lesson to edit sections, upload media, or add
+                    coding challenges.
+                  </CardDescription>
+                </div>
+                {detail.modules.length > 1 ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 shrink-0 px-2 text-xs text-muted-foreground"
+                    onClick={() => {
+                      const allCollapsed = detail.modules.every((m) =>
+                        collapsedModuleIds.has(m._id),
+                      );
+                      setCollapsedModuleIds(
+                        allCollapsed
+                          ? new Set()
+                          : new Set(detail.modules.map((m) => m._id)),
+                      );
+                    }}
+                  >
+                    {detail.modules.every((m) =>
+                      collapsedModuleIds.has(m._id),
+                    )
+                      ? 'Expand all'
+                      : 'Collapse all'}
+                  </Button>
+                ) : null}
+              </div>
             </CardHeader>
             <CardContent className="space-y-4">
               <form onSubmit={handleAddModule} className="flex gap-2">
                 <Input
                   value={moduleTitle}
+                  disabled={addingModule}
                   onChange={(e) => setModuleTitle(e.target.value)}
                   placeholder={`New ${t('chapter.singular', 'module').toLowerCase()} title...`}
                   aria-label="New module title"
                 />
-                <Button type="submit" variant="secondary">
-                  <Plus className="h-4 w-4" /> Add
+                <Button
+                  type="submit"
+                  variant="default"
+                  disabled={addingModule || !moduleTitle.trim()}
+                  className="shrink-0"
+                >
+                  {addingModule ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" /> Adding...
+                    </>
+                  ) : (
+                    <>
+                      <Plus className="h-4 w-4" /> Add
+                    </>
+                  )}
                 </Button>
               </form>
 
@@ -554,93 +632,135 @@ export default function StudioCourseEditorPage() {
                 </p>
               ) : (
                 <div className="space-y-3">
-                  {detail.modules.map((mod, idx) => (
+                  {detail.modules.map((mod, idx) => {
+                    const isCollapsed = collapsedModuleIds.has(mod._id);
+                    return (
                     <div
                       key={mod._id}
                       className="rounded-lg border border-border bg-background p-3.5"
                     >
-                      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex min-w-0 items-center gap-2">
+                      <div
+                        className={cn(
+                          'space-y-2',
+                          !isCollapsed && 'mb-3',
+                        )}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => toggleModuleExpanded(mod._id)}
+                          aria-expanded={!isCollapsed}
+                          aria-label={
+                            isCollapsed
+                              ? `Expand ${mod.title}`
+                              : `Collapse ${mod.title}`
+                          }
+                          className="flex w-full min-w-0 items-center gap-1.5 text-left transition-colors hover:text-primary"
+                        >
+                          {isCollapsed ? (
+                            <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                          ) : (
+                            <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
+                          )}
                           <span className="truncate text-sm font-semibold text-foreground">
                             {idx + 1}. {mod.title}
                           </span>
-                          {mod.is_free_preview ? (
-                            <Badge variant="secondary" className="text-[10px]">
-                              Free Chapter
+                        </button>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 pl-5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge
+                              variant="muted"
+                              className="whitespace-nowrap px-1.5 py-0 text-[10px]"
+                            >
+                              {mod.lessons.length}{' '}
+                              {mod.lessons.length === 1 ? 'lesson' : 'lessons'}
                             </Badge>
-                          ) : null}
-                        </div>
-                        <div className="flex items-center gap-0.5">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant={mod.is_free_preview ? 'secondary' : 'ghost'}
-                            className="h-7 px-2 text-[11px]"
-                            title={
-                              mod.is_free_preview
-                                ? 'Chapter is free preview for everyone. Click to require enrollment/payment.'
-                                : 'Make entire chapter free preview'
-                            }
-                            onClick={() =>
-                              handleToggleModuleFreePreview(
-                                mod._id,
-                                Boolean(mod.is_free_preview),
-                              )
-                            }
-                          >
                             {mod.is_free_preview ? (
-                              <>
-                                <Unlock className="mr-1 h-3 w-3" /> Free
-                              </>
-                            ) : (
-                              <>
-                                <Lock className="mr-1 h-3 w-3" /> Paid
-                              </>
-                            )}
-                          </Button>
-                          <Button
-                            type="button"
-                            size="icon"
-                            variant="ghost"
-                            disabled={idx === 0}
-                            aria-label="Move module up"
-                            onClick={() => handleMoveModule(idx, -1)}
-                          >
-                            <ArrowUp className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button
-                            type="button"
-                            size="icon"
-                            variant="ghost"
-                            disabled={idx === detail.modules.length - 1}
-                            aria-label="Move module down"
-                            onClick={() => handleMoveModule(idx, 1)}
-                          >
-                            <ArrowDown className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            onClick={() =>
-                              setDraft(createEmptyLessonDraft(mod._id))
-                            }
-                          >
-                            <Plus className="h-3.5 w-3.5" /> Lesson
-                          </Button>
-                          <Button
-                            type="button"
-                            size="icon"
-                            variant="ghost"
-                            aria-label="Delete module"
-                            onClick={() => handleDeleteModule(mod._id)}
-                          >
-                            <Trash2 className="h-4 w-4 text-destructive" />
-                          </Button>
+                              <Badge
+                                variant="secondary"
+                                className="whitespace-nowrap px-2 py-0 text-[10px]"
+                              >
+                                Free
+                              </Badge>
+                            ) : null}
+                          </div>
+                          <div className="flex shrink-0 items-center gap-0.5">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={mod.is_free_preview ? 'secondary' : 'ghost'}
+                              className="h-7 px-2 text-[11px] whitespace-nowrap"
+                              title={
+                                mod.is_free_preview
+                                  ? 'Chapter is free preview for everyone. Click to require enrollment/payment.'
+                                  : 'Make entire chapter free preview'
+                              }
+                              onClick={() =>
+                                handleToggleModuleFreePreview(
+                                  mod._id,
+                                  Boolean(mod.is_free_preview),
+                                )
+                              }
+                            >
+                              {mod.is_free_preview ? (
+                                <>
+                                  <Unlock className="mr-1 h-3 w-3" /> Free
+                                </>
+                              ) : (
+                                <>
+                                  <Lock className="mr-1 h-3 w-3" /> Paid
+                                </>
+                              )}
+                            </Button>
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="ghost"
+                              className="h-7 w-7"
+                              disabled={idx === 0}
+                              aria-label="Move module up"
+                              onClick={() => handleMoveModule(idx, -1)}
+                            >
+                              <ArrowUp className="h-3.5 w-3.5" />
+                            </Button>
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="ghost"
+                              className="h-7 w-7"
+                              disabled={idx === detail.modules.length - 1}
+                              aria-label="Move module down"
+                              onClick={() => handleMoveModule(idx, 1)}
+                            >
+                              <ArrowDown className="h-3.5 w-3.5" />
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="h-7 px-2 text-[11px] whitespace-nowrap"
+                              onClick={() => {
+                                expandModule(mod._id);
+                                setDraft(createEmptyLessonDraft(mod._id));
+                              }}
+                            >
+                              <Plus className="h-3.5 w-3.5" /> Lesson
+                            </Button>
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="ghost"
+                              className="h-7 w-7"
+                              aria-label="Delete module"
+                              onClick={() => handleDeleteModule(mod._id)}
+                            >
+                              <Trash2 className="h-3.5 w-3.5 text-destructive" />
+                            </Button>
+                          </div>
                         </div>
                       </div>
 
-                      {mod.lessons.length === 0 ? (
+                      {isCollapsed ? null : mod.lessons.length === 0 ? (
                         <p className="text-xs text-muted-foreground">
                           No lessons in this module yet.
                         </p>
@@ -658,18 +778,26 @@ export default function StudioCourseEditorPage() {
                                     : 'border-border/60 hover:bg-muted/40',
                                 )}
                               >
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    handleSelectLessonForEdit(mod._id, lesson)
-                                  }
-                                  className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                                >
-                                  {renderLessonIcon(lesson.type)}
-                                  <span className="truncate font-medium text-foreground">
+                                <div className="group/lesson relative flex min-w-0 flex-1">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleSelectLessonForEdit(mod._id, lesson)
+                                    }
+                                    className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                                  >
+                                    {renderLessonIcon(lesson.type)}
+                                    <span className="truncate font-medium text-foreground">
+                                      {lesson.title}
+                                    </span>
+                                  </button>
+                                  <div
+                                    role="tooltip"
+                                    className="pointer-events-none absolute bottom-full left-0 z-30 mb-1.5 w-max max-w-xs rounded-md bg-foreground px-2.5 py-1 text-[11px] font-medium leading-snug text-background opacity-0 shadow-lg transition-opacity duration-150 group-hover/lesson:opacity-100 group-focus-within/lesson:opacity-100"
+                                  >
                                     {lesson.title}
-                                  </span>
-                                </button>
+                                  </div>
+                                </div>
                                 <div className="ml-2 flex shrink-0 items-center gap-0.5">
                                   {lesson.is_preview || mod.is_free_preview ? (
                                     <Badge
@@ -746,7 +874,8 @@ export default function StudioCourseEditorPage() {
                         </div>
                       )}
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </CardContent>

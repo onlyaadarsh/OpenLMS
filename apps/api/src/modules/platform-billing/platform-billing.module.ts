@@ -6,6 +6,7 @@ import { UserModule } from 'src/modules/user/user.module';
 import { SubscriptionModule } from 'src/modules/subscription/subscription.module';
 import { PlatformBillingController } from './platform-billing.controller';
 import { PlatformBillingService } from './platform-billing.service';
+import { PlatformWelcomeEmailService } from './platform-welcome-email.service';
 import {
   PlatformSubscriptionOrder,
   PlatformSubscriptionOrderSchema,
@@ -25,7 +26,7 @@ import {
     SubscriptionModule,
   ],
   controllers: [PlatformBillingController],
-  providers: [PlatformBillingService],
-  exports: [PlatformBillingService],
+  providers: [PlatformBillingService, PlatformWelcomeEmailService],
+  exports: [PlatformBillingService, PlatformWelcomeEmailService],
 })
 export class PlatformBillingModule {}

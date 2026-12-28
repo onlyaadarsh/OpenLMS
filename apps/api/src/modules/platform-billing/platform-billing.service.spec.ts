@@ -171,4 +171,66 @@ describe('PlatformBillingService', () => {
       service.claimCompletedOrder(otherUserId, 'ord_land_1'),
     ).rejects.toThrow(ForbiddenException);
   });
+
+  it('sends platform welcome email once per completed order via server-side config', async () => {
+    const orderId = new Types.ObjectId();
+    const orderDoc: any = {
+      _id: orderId,
+      order_id: 'ord_welcome_1',
+      target_plan: TenantPlan.STARTER,
+      billing_cycle: 'monthly',
+      customer_email: 'owner@academy.in',
+      customer_name: 'Ada Lovelace',
+      provider: 'manual',
+      amount: 999,
+      amount_minor: 99900,
+      currency: 'INR',
+      status: 'completed',
+      provisioned: false,
+      save: jest.fn(async function (this: any) {
+        return this;
+      }),
+    };
+
+    let welcomeClaimed = false;
+    const orderModelMock: any = {
+      findOne: jest.fn(async () => orderDoc),
+      findOneAndUpdate: jest.fn(async () => {
+        if (welcomeClaimed) return null;
+        welcomeClaimed = true;
+        return { ...orderDoc, welcome_email_sent_at: new Date() };
+      }),
+      updateOne: jest.fn(async () => ({ modifiedCount: 1 })),
+    };
+
+    const welcomeEmailMock: any = {
+      sendWelcomeEmail: jest.fn(async () => ({ sent: true })),
+    };
+
+    const service = new PlatformBillingService(
+      orderModelMock,
+      {} as any,
+      {} as any,
+      {} as any,
+      new ConfigService({}),
+      undefined,
+      undefined,
+      undefined,
+      welcomeEmailMock,
+    );
+
+    await service.verifySubscriptionPayment('ord_welcome_1', {});
+    await service.verifySubscriptionPayment('ord_welcome_1', {});
+
+    expect(welcomeEmailMock.sendWelcomeEmail).toHaveBeenCalledTimes(1);
+    expect(welcomeEmailMock.sendWelcomeEmail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: 'owner@academy.in',
+        customerName: 'Ada Lovelace',
+        orderId: 'ord_welcome_1',
+        amount: 999,
+        currency: 'INR',
+      }),
+    );
+  });
 });

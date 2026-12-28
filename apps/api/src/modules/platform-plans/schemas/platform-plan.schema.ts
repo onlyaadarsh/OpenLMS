@@ -70,6 +70,12 @@ export class PlatformPlanRecord {
   @Prop({ type: Boolean, default: true })
   custom_auth_providers: boolean;
 
+  @Prop({ type: Boolean, default: true })
+  payment_gateways: boolean;
+
+  @Prop({ type: Boolean, default: true })
+  white_label_smtp: boolean;
+
   @Prop({ type: String, enum: ['vps', 'vercel'], default: 'vps' })
   hosting_target: TenantEdgeHostingTarget;
 

@@ -3,6 +3,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { CourseModule } from 'src/modules/course/course.module';
 import { EnrollmentModule } from 'src/modules/enrollment/enrollment.module';
 import { NotificationModule } from 'src/modules/notification/notification.module';
+import { TenantModule } from 'src/modules/tenant/tenant.module';
 import { UserModule } from 'src/modules/user/user.module';
 import { CashfreeAdapter } from './adapters/cashfree.adapter';
 import { EpayAdapter } from './adapters/epay.adapter';
@@ -36,6 +37,7 @@ import { PaymentConfigService } from './service/payment-config.service';
     ]),
     forwardRef(() => CourseModule),
     forwardRef(() => EnrollmentModule),
+    forwardRef(() => TenantModule),
     NotificationModule,
     UserModule,
   ],

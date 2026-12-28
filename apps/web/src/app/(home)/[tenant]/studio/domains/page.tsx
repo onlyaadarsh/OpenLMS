@@ -22,6 +22,7 @@ export default function StudioDomainsPage() {
   } = useTenantUsage(tenant.slug);
   const [domains, setDomains] = useState<StudioDomainRecord[]>([]);
   const [cnameTarget, setCnameTarget] = useState('');
+  const [txtRecordPrefix, setTxtRecordPrefix] = useState('classroot');
   const [baseDomain, setBaseDomain] = useState('');
   const [detailsDomainsEnabled, setDetailsDomainsEnabled] = useState<
     boolean | null
@@ -45,6 +46,7 @@ export default function StudioDomainsPage() {
       const data = await res.json().catch(() => null);
       if (data?.domains) setDomains(data.domains);
       if (data?.cnameTarget) setCnameTarget(data.cnameTarget);
+      if (data?.txtRecordPrefix) setTxtRecordPrefix(data.txtRecordPrefix);
       if (data?.baseDomain) setBaseDomain(data.baseDomain);
       if (typeof data?.customDomainsEnabled === 'boolean') {
         setDetailsDomainsEnabled(data.customDomainsEnabled);
@@ -109,6 +111,7 @@ export default function StudioDomainsPage() {
           tenantSlug={tenant.slug}
           domains={domains}
           cnameTarget={cnameTarget}
+          txtRecordPrefix={txtRecordPrefix}
           baseDomain={baseDomain}
           providerMode={providerMode}
           planLabel={planLabel}

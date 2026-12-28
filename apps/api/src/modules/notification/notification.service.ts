@@ -1,5 +1,7 @@
 import {
   BadRequestException,
+  ForbiddenException,
+  forwardRef,
   Inject,
   Injectable,
   Logger,
@@ -22,6 +24,7 @@ import { StorageAdapter } from 'src/modules/common/service/Storage/interface/Sto
 import { CredentialEncryptionService } from 'src/modules/payment/security/credential-encryption.service';
 import { assertSafeSmtpHost } from 'src/modules/payment/security/ssrf-guard';
 import { TenantRepository } from 'src/modules/tenant/repository/tenant.repository';
+import { TenantService } from 'src/modules/tenant/tenant.service';
 import { ThemeService } from 'src/modules/theme/theme.service';
 import { NotificationRepository } from './repository/notification.repository';
 import { EmailDeliveryStatus } from './schemas/email-log.schema';
@@ -50,6 +53,9 @@ export class NotificationService {
     private readonly cryptoService?: CredentialEncryptionService,
     @Optional()
     private readonly tenantRepository?: TenantRepository,
+    @Optional()
+    @Inject(forwardRef(() => TenantService))
+    private readonly tenantService?: TenantService,
   ) {
     const smtpHost =
       this.configService?.get<string>('SMTP_HOST') ?? process.env.SMTP_HOST;
@@ -250,10 +256,38 @@ export class NotificationService {
     };
   }
 
+  private async isWhiteLabelSmtpAllowed(tenantId: string): Promise<{
+    allowed: boolean;
+    plan?: string;
+  }> {
+    if (!this.tenantService?.isSaasPlansEnabled()) {
+      return { allowed: true };
+    }
+    const details = await this.tenantService.getTenantDetails(tenantId);
+    return {
+      allowed: details?.entitlements?.whiteLabelSmtp !== false,
+      plan: details?.plan,
+    };
+  }
+
+  private async assertWhiteLabelSmtpAllowed(tenantId: string): Promise<void> {
+    const check = await this.isWhiteLabelSmtpAllowed(tenantId);
+    if (!check.allowed) {
+      throw new ForbiddenException({
+        message:
+          'White-label SMTP is available on Starter, Pro, and Scale plans. Upgrade your plan to send emails from your own domain.',
+        code: 'PLAN_LIMIT_REACHED',
+        limitType: 'white_label_smtp',
+        plan: check.plan,
+      });
+    }
+  }
+
   async upsertSmtpConfig(
     tenantId: string,
     input: TenantSmtpConfigInput,
   ): Promise<TenantSmtpConfigSummary> {
+    await this.assertWhiteLabelSmtpAllowed(tenantId);
     const safeHost = assertSafeSmtpHost(input.smtpHost);
     const existing =
       typeof this.notificationRepository.findSmtpConfigByTenant === 'function'
@@ -307,6 +341,10 @@ export class NotificationService {
     replyToEmail?: string;
   } | null> {
     if (typeof this.notificationRepository.findSmtpConfigByTenant !== 'function') {
+      return null;
+    }
+    const planCheck = await this.isWhiteLabelSmtpAllowed(tenantId);
+    if (!planCheck.allowed) {
       return null;
     }
 
@@ -369,6 +407,7 @@ export class NotificationService {
     message: string;
     testEmailSent?: boolean;
   }> {
+    await this.assertWhiteLabelSmtpAllowed(tenantId);
     const doc =
       typeof this.notificationRepository.findSmtpConfigByTenant === 'function'
         ? await this.notificationRepository.findSmtpConfigByTenant(tenantId)

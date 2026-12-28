@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "subject": "Welcome to {{brandName}} — Your {{planName}} plan is active",
+  "eyebrow": "Subscription Confirmed",
+  "heading": "Welcome to {{brandName}}, {{customerName}}",
+  "greeting": "Hi {{customerName}},",
+  "bodyParagraphs": [
+    "Thank you for subscribing to the {{planName}} plan ({{billingCycle}}). Your payment has been confirmed and your account entitlements are now active.",
+    "You can now sign in to your workspace console to create or manage your academy, connect your custom domain, and start publishing courses."
+  ],
+  "ctaLabel": "Open Workspace Console",
+  "ctaPath": "/workspace",
+  "accentColor": "#2563eb",
+  "footerNote": "Need help getting started? Reply to this email or contact {{supportEmail}}."
+}

@@ -2,7 +2,9 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  ArrowUpRight,
   CreditCard,
+  Lock,
   Save,
   ShieldCheck,
   SlidersHorizontal,
@@ -49,6 +51,10 @@ import {
 import { StudioPageSkeleton } from '@/components/studio/StudioPageSkeleton';
 import { useTenantContext } from '@/components/tenant/TenantContext';
 import { buildTenantClientHeaders } from '@/lib/client/tenant-client';
+import {
+  getSaasPricingUrl,
+  useTenantUsage,
+} from '@/lib/client/tenant-usage';
 
 function buildEntryState(
   descriptor: PaymentGatewayDescriptor,
@@ -115,6 +121,10 @@ export function PaymentsWorkspace({
   initialTab?: PaymentWorkspaceTab;
 }) {
   const { tenant } = useTenantContext();
+  const { paymentGatewaysAllowed } = useTenantUsage(tenant.slug);
+  const isPaymentConfigLocked =
+    (initialTab === 'gateways' || initialTab === 'routing') &&
+    !paymentGatewaysAllowed;
 
   const [selectedGatewayTab, setSelectedGatewayTab] = useState<string>('');
 
@@ -363,7 +373,10 @@ export function PaymentsWorkspace({
         </div>
 
         {initialTab === 'gateways' || initialTab === 'routing' ? (
-          <Button onClick={handleSaveConfig} disabled={loading || saving}>
+          <Button
+            onClick={handleSaveConfig}
+            disabled={loading || saving || isPaymentConfigLocked}
+          >
             <Save className="mr-2 h-4 w-4" />
             {saving
               ? 'Saving...'
@@ -373,6 +386,33 @@ export function PaymentsWorkspace({
           </Button>
         ) : null}
       </div>
+
+      {isPaymentConfigLocked ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm">
+          <div className="flex items-start gap-2.5">
+            <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300" />
+            <div>
+              <p className="font-semibold text-foreground">
+                Available on Starter and higher plans
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Upgrade your plan to configure payment gateways, routing rules,
+                and accept course payments from learners.
+              </p>
+            </div>
+          </div>
+          <Button asChild size="sm" variant="default">
+            <a
+              href={getSaasPricingUrl(tenant.tenantId)}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Upgrade Plan
+              <ArrowUpRight className="ml-1 h-3.5 w-3.5" />
+            </a>
+          </Button>
+        </div>
+      ) : null}
 
       {error ? (
         <div
@@ -400,6 +440,14 @@ export function PaymentsWorkspace({
           }
         />
       ) : initialTab === 'gateways' ? (
+        <fieldset
+          disabled={isPaymentConfigLocked}
+          className={
+            isPaymentConfigLocked
+              ? 'min-w-0 space-y-4 opacity-60 pointer-events-none select-none'
+              : 'min-w-0'
+          }
+        >
         <Tabs
           value={activeGatewayTab}
           onValueChange={setSelectedGatewayTab}
@@ -452,7 +500,16 @@ export function PaymentsWorkspace({
             );
           })}
         </Tabs>
+        </fieldset>
       ) : initialTab === 'routing' ? (
+        <fieldset
+          disabled={isPaymentConfigLocked}
+          className={
+            isPaymentConfigLocked
+              ? 'min-w-0 opacity-60 pointer-events-none select-none'
+              : 'min-w-0'
+          }
+        >
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
@@ -562,6 +619,7 @@ export function PaymentsWorkspace({
             </div>
           </CardContent>
         </Card>
+        </fieldset>
       ) : initialTab === 'coupons' ? (
         <CouponsPanel
           tenantSlug={tenant.slug}
