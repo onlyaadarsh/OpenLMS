@@ -4,6 +4,7 @@ import { Analytics } from '@vercel/analytics/next';
 import { SiteShellProvider } from '@/components/BillingProvider';
 import { buildThemeCss, themeConfig } from '../../theme.config';
 import './globals.css';
+import Script from "next/script";
 
 const inter = Inter({
   subsets: ['latin'],
@@ -127,6 +128,12 @@ export default function RootLayout({
       </head>
       <body className="bg-canvas font-sans text-ink-950 antialiased selection:bg-brand-100 selection:text-brand-900">
         <SiteShellProvider>{children}</SiteShellProvider>
+        <Script
+          src="https://useid.in/widget.js"
+          data-client-id={process.env.NEXT_PUBLIC_USEID_CLIENT_ID}
+          data-key={process.env.NEXT_PUBLIC_USEID_PUBLIC_KEY}
+          strategy="afterInteractive"
+        />
         <Analytics />
       </body>
     </html>
