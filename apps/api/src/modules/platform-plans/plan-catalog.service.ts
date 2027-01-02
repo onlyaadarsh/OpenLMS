@@ -142,6 +142,12 @@ export class PlanCatalogService implements OnModuleInit {
         customDomains: item.customDomains,
         edgeHosting: item.edgeHosting,
         customAuthProviders: item.customAuthProviders ?? true,
+        paymentGateways:
+          item.paymentGateways ??
+          (normalizedKey !== 'free' && normalizedKey !== 'demo'),
+        whiteLabelSmtp:
+          item.whiteLabelSmtp ??
+          (normalizedKey !== 'free' && normalizedKey !== 'demo'),
         hostingTarget: item.hostingTarget,
         features: item.features,
         featureFlags:
@@ -195,6 +201,14 @@ export class PlanCatalogService implements OnModuleInit {
       customDomains: Boolean(doc.custom_domains),
       edgeHosting: Boolean(doc.edge_hosting),
       customAuthProviders: doc.custom_auth_providers !== false,
+      paymentGateways:
+        typeof doc.payment_gateways === 'boolean'
+          ? doc.payment_gateways
+          : doc.key !== 'free' && doc.key !== 'demo',
+      whiteLabelSmtp:
+        typeof doc.white_label_smtp === 'boolean'
+          ? doc.white_label_smtp
+          : doc.key !== 'free' && doc.key !== 'demo',
       hostingTarget: doc.hosting_target === 'vercel' ? 'vercel' : 'vps',
       features: Array.isArray(doc.features) ? doc.features.map(String) : [],
       featureFlags: doc.feature_flags || PLANS.free.featureFlags,
@@ -236,6 +250,8 @@ export class PlanCatalogService implements OnModuleInit {
             custom_domains: plan.customDomains,
             edge_hosting: plan.edgeHosting,
             custom_auth_providers: plan.customAuthProviders !== false,
+            payment_gateways: plan.paymentGateways !== false,
+            white_label_smtp: plan.whiteLabelSmtp !== false,
             hosting_target: plan.hostingTarget,
             features: plan.features,
             feature_flags: plan.featureFlags,

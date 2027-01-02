@@ -79,6 +79,9 @@ export class PlatformSubscriptionOrder {
   @Prop({ type: Boolean, default: false })
   provisioned: boolean;
 
+  @Prop({ type: Date })
+  welcome_email_sent_at?: Date;
+
   @Prop({ type: String })
   failure_reason?: string;
 }

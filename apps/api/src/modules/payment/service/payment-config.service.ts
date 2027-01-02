@@ -1,4 +1,11 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  forwardRef,
+  Inject,
+  Injectable,
+  Optional,
+} from '@nestjs/common';
 import {
   CheckoutSettings,
   PaymentEnvironment,
@@ -8,6 +15,7 @@ import {
   UpdatePaymentGatewayConfigInput,
 } from '@openlms/types';
 import { CacheService } from 'src/modules/cache/cache.service';
+import { TenantService } from 'src/modules/tenant/tenant.service';
 import { GatewayExecutionContext } from '../adapters/payment-gateway.interface';
 import { PaymentGatewayRegistry } from '../adapters/payment-gateway.registry';
 import { PaymentRepository } from '../repository/payment.repository';
@@ -60,6 +68,9 @@ export class PaymentConfigService {
     private readonly registry: PaymentGatewayRegistry,
     private readonly cryptoService: CredentialEncryptionService,
     private readonly cacheService: CacheService,
+    @Optional()
+    @Inject(forwardRef(() => TenantService))
+    private readonly tenantService?: TenantService,
   ) {}
 
   private cacheKey(tenantId: string): string {
@@ -186,6 +197,19 @@ export class PaymentConfigService {
     tenantId: string,
     input: UpdatePaymentGatewayConfigInput,
   ): Promise<AdminPaymentConfigView> {
+    if (this.tenantService?.isSaasPlansEnabled()) {
+      const details = await this.tenantService.getTenantDetails(tenantId);
+      if (details?.entitlements?.paymentGateways === false) {
+        throw new ForbiddenException({
+          message:
+            'Payment gateways and checkout routing are available on Starter, Pro, and Scale plans. Upgrade your plan to accept course payments.',
+          code: 'PLAN_LIMIT_REACHED',
+          limitType: 'payment_gateways',
+          plan: details.plan,
+        });
+      }
+    }
+
     const existingDoc = await this.paymentRepository.findConfigByTenant(tenantId);
     const existingByProvider = new Map<string, StoredGatewayEntry>(
       (existingDoc?.gateways || []).map((g) => [g.provider.toLowerCase(), g]),

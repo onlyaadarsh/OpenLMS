@@ -35,6 +35,8 @@ export interface PlanEntitlements {
   customDomains: boolean;
   edgeHosting: boolean;
   customAuthProviders: boolean;
+  paymentGateways?: boolean;
+  whiteLabelSmtp?: boolean;
   hostingTarget: 'vps' | 'vercel';
   features: string[];
   featureFlags: PlanFeatureFlags;
@@ -56,11 +58,15 @@ function definePlan(
     | 'hostingTarget'
     | 'edgeHosting'
     | 'customAuthProviders'
+    | 'paymentGateways'
+    | 'whiteLabelSmtp'
   > & {
     maxCoursesPerAcademy: number | null;
     maxHostedVideosPerAcademy: number;
     maxVideoFileSizeBytes: number;
     edgeHosting?: boolean;
+    paymentGateways?: boolean;
+    whiteLabelSmtp?: boolean;
     hostingTarget?: 'vps' | 'vercel';
   },
 ): PlanEntitlements {
@@ -76,6 +82,8 @@ function definePlan(
     edgeHosting,
     hostingTarget: values.hostingTarget ?? (edgeHosting ? 'vercel' : 'vps'),
     customAuthProviders: values.customDomains,
+    paymentGateways: values.paymentGateways ?? plan !== 'free',
+    whiteLabelSmtp: values.whiteLabelSmtp ?? plan !== 'free',
   };
 }
 

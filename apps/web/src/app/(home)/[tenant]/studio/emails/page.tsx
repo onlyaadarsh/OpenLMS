@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Mail, Palette, Save, Server } from 'lucide-react';
+import { CheckCircle2, Lock, Mail, Palette, Save, Server } from 'lucide-react';
 import type { EmailThemeConfig, ThemeConfig } from '@openlms/types';
 import { Button } from '@/components/ui/button';
 import {
@@ -15,9 +15,11 @@ import { TenantSmtpPanel } from '@/components/studio/certificates/TenantSmtpPane
 import { StudioPageSkeleton } from '@/components/studio/StudioPageSkeleton';
 import { useTenantContext } from '@/components/tenant/TenantContext';
 import { buildTenantClientHeaders } from '@/lib/client/tenant-client';
+import { useTenantUsage } from '@/lib/client/tenant-usage';
 
 export default function StudioEmailsPage() {
   const { tenant } = useTenantContext();
+  const { whiteLabelSmtpAllowed } = useTenantUsage(tenant.slug);
 
   const [draftTheme, setDraftTheme] = useState<ThemeConfig | null>(null);
   const [emailTheme, setEmailTheme] = useState<EmailThemeConfig>({});
@@ -160,6 +162,9 @@ export default function StudioEmailsPage() {
             <TabsTrigger value="smtp" className="gap-1.5">
               <Server className="h-3.5 w-3.5" />
               White-Label SMTP
+              {!whiteLabelSmtpAllowed ? (
+                <Lock className="ml-0.5 h-3 w-3 text-muted-foreground" />
+              ) : null}
             </TabsTrigger>
           </TabsList>
 
@@ -174,7 +179,9 @@ export default function StudioEmailsPage() {
           <TabsContent value="smtp">
             <TenantSmtpPanel
               tenantSlug={tenant.slug}
+              tenantId={tenant.tenantId}
               brandName={draftTheme.branding?.brandName || tenant.name}
+              whiteLabelSmtpAllowed={whiteLabelSmtpAllowed}
             />
           </TabsContent>
         </Tabs>

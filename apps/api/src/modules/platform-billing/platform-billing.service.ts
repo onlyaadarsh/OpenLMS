@@ -31,6 +31,7 @@ import { TenantRepository } from 'src/modules/tenant/repository/tenant.repositor
 import { TenantService } from 'src/modules/tenant/tenant.service';
 import { UserRepository } from 'src/modules/user/repository/user.repository';
 import { SubscriptionService } from 'src/modules/subscription/subscription.service';
+import { PlatformWelcomeEmailService } from './platform-welcome-email.service';
 import {
   PlatformSubscriptionOrder,
   PlatformSubscriptionOrderDocument,
@@ -50,6 +51,8 @@ export class PlatformBillingService {
     @Optional() private readonly userRepository?: UserRepository,
     @Optional() private readonly planCatalogService?: PlanCatalogService,
     @Optional() private readonly subscriptionService?: SubscriptionService,
+    @Optional()
+    private readonly platformWelcomeEmailService?: PlatformWelcomeEmailService,
   ) {}
 
   private getConfigString(key: string): string {
@@ -327,6 +330,8 @@ export class PlatformBillingService {
     }
     const expiresAt = periodEnd;
 
+    await this.sendWelcomeEmailOnce(order, periodEnd);
+
     let ownerId =
       actorUserId || (order.user_id ? String(order.user_id) : undefined);
     if (
@@ -581,5 +586,69 @@ export class PlatformBillingService {
     }
 
     return { received: true, matched: true, status: order.status };
+  }
+
+  private async sendWelcomeEmailOnce(
+    order: PlatformSubscriptionOrderDocument,
+    periodEnd: Date,
+  ): Promise<void> {
+    if (!this.platformWelcomeEmailService) return;
+    if (order.welcome_email_sent_at) return;
+
+    let claimed = false;
+    if (typeof this.orderModel.findOneAndUpdate === 'function' && order._id) {
+      const updated = await this.orderModel.findOneAndUpdate(
+        {
+          _id: order._id,
+          welcome_email_sent_at: { $exists: false },
+        },
+        { $set: { welcome_email_sent_at: new Date() } },
+        { new: true },
+      );
+      if (!updated) {
+        return;
+      }
+      claimed = true;
+    }
+
+    try {
+      const entitlements = this.planCatalogService
+        ? await this.planCatalogService.getPlanEntitlements(order.target_plan)
+        : getPlanEntitlements(order.target_plan);
+      const res = await this.platformWelcomeEmailService.sendWelcomeEmail({
+        to: order.customer_email,
+        customerName: order.customer_name,
+        planName: entitlements?.label || order.target_plan,
+        billingCycle: order.billing_cycle || 'monthly',
+        amount: order.amount,
+        currency: order.currency,
+        orderId: order.order_id,
+        periodEnd,
+      });
+      if (!res.sent && res.skipped && claimed && order._id) {
+        await this.orderModel
+          .updateOne(
+            { _id: order._id },
+            { $unset: { welcome_email_sent_at: '' } },
+          )
+          .catch(() => undefined);
+      } else if (res.sent && !claimed) {
+        order.welcome_email_sent_at = new Date();
+      }
+    } catch (error) {
+      if (claimed && order._id && typeof this.orderModel.updateOne === 'function') {
+        await this.orderModel
+          .updateOne(
+            { _id: order._id },
+            { $unset: { welcome_email_sent_at: '' } },
+          )
+          .catch(() => undefined);
+      }
+      this.logger.warn(
+        `Failed to send platform welcome email for order ${order.order_id}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
   }
 }

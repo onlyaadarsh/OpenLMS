@@ -69,3 +69,6 @@ Thumbs.db
 !.env.example
 !**/.env.example
 **/.compose.development.yml
+
+# Private internal ops docs (excluded from GitHub)
+docs/private/

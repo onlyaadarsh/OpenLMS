@@ -18,6 +18,8 @@
       "customDomains": false,
       "edgeHosting": false,
       "customAuthProviders": false,
+      "paymentGateways": false,
+      "whiteLabelSmtp": false,
       "hostingTarget": "vps",
       "features": [
         "Up to 1 demo academy workspace",
@@ -44,6 +46,8 @@
       "customDomains": true,
       "edgeHosting": false,
       "customAuthProviders": true,
+      "paymentGateways": true,
+      "whiteLabelSmtp": true,
       "hostingTarget": "vps",
       "features": [
         "Up to 1 academy workspace",
@@ -71,6 +75,8 @@
       "customDomains": true,
       "edgeHosting": true,
       "customAuthProviders": true,
+      "paymentGateways": true,
+      "whiteLabelSmtp": true,
       "hostingTarget": "vercel",
       "features": [
         "Up to 2 academy workspaces",
@@ -97,6 +103,8 @@
       "customDomains": true,
       "edgeHosting": true,
       "customAuthProviders": true,
+      "paymentGateways": true,
+      "whiteLabelSmtp": true,
       "hostingTarget": "vercel",
       "features": [
         "Up to 3 academy workspaces",

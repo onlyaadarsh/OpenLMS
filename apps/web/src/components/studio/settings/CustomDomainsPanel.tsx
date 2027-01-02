@@ -48,6 +48,7 @@ export function CustomDomainsPanel({
   tenantSlug,
   domains,
   cnameTarget,
+  txtRecordPrefix = 'openlms',
   baseDomain,
   providerMode = 'standard',
   planLabel,
@@ -59,6 +60,7 @@ export function CustomDomainsPanel({
   tenantSlug: string;
   domains: StudioDomainRecord[];
   cnameTarget: string;
+  txtRecordPrefix?: string;
   baseDomain?: string;
   providerMode?: 'standard' | 'cloudflare' | 'vercel';
   planLabel?: string | null;
@@ -72,14 +74,49 @@ export function CustomDomainsPanel({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [copiedKeys, setCopiedKeys] = useState<Set<string>>(() => new Set());
+
+  const activeCustomDomain = domains.find(
+    (d) =>
+      d.type === 'custom' && d.dns_verified && d.ssl_status === 'active',
+  );
+  const hasActiveCustomDomain = Boolean(activeCustomDomain);
+  const addDisabled =
+    !customDomainsAllowed || hasActiveCustomDomain || adding;
+
+  const getDomainTxtPrefix = (domain: StudioDomainRecord) => {
+    const match = /^([a-z0-9-]+)-verify=/i.exec(
+      String(domain.verification_token || '').trim(),
+    );
+    return match?.[1]?.toLowerCase() || txtRecordPrefix;
+  };
 
   const handleCopy = async (key: string, text: string) => {
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
       await navigator.clipboard.writeText(text).catch(() => undefined);
-      setCopiedKey(key);
-      setTimeout(() => setCopiedKey(null), 1600);
+      setCopiedKeys((prev) => {
+        const next = new Set(prev);
+        next.add(key);
+        return next;
+      });
     }
+  };
+
+  const clearCopiedForDomain = (domainId: string) => {
+    setCopiedKeys((prev) => {
+      if (prev.size === 0) return prev;
+      const next = new Set(prev);
+      for (const key of Array.from(next)) {
+        if (
+          key === `cname-${domainId}` ||
+          key === `txt-${domainId}` ||
+          key.startsWith(`ext-${domainId}-`)
+        ) {
+          next.delete(key);
+        }
+      }
+      return next;
+    });
   };
 
   const handleAddDomain = async (e: React.FormEvent) => {
@@ -117,6 +154,7 @@ export function CustomDomainsPanel({
   };
 
   const handleVerify = async (domainId: string) => {
+    clearCopiedForDomain(domainId);
     setBusyId(domainId);
     setError(null);
     setMessage(null);
@@ -167,6 +205,7 @@ export function CustomDomainsPanel({
   };
 
   const handleDelete = async (domainId: string) => {
+    clearCopiedForDomain(domainId);
     setBusyId(domainId);
     setError(null);
     setMessage(null);
@@ -213,7 +252,7 @@ export function CustomDomainsPanel({
               <Input
                 id="customDomainInput"
                 required
-                disabled={!customDomainsAllowed || adding}
+                disabled={addDisabled}
                 value={newHost}
                 onChange={(e) => setNewHost(e.target.value)}
                 placeholder="learn.yourcompany.com"
@@ -221,11 +260,13 @@ export function CustomDomainsPanel({
             </div>
             <Button
               type="submit"
-              disabled={!customDomainsAllowed || adding}
+              disabled={addDisabled}
               title={
                 !customDomainsAllowed
-                  ? 'Upgrade to Starter, Pro, or Platinum to connect custom domains.'
-                  : undefined
+                  ? 'Upgrade to Starter, Pro, or Scale to connect custom domains.'
+                  : hasActiveCustomDomain
+                    ? `Only one active custom domain is allowed (${activeCustomDomain?.host} is active).`
+                    : undefined
               }
             >
               <Plus className="mr-1.5 h-4 w-4" />
@@ -233,9 +274,24 @@ export function CustomDomainsPanel({
                 ? 'Adding...'
                 : !customDomainsAllowed
                   ? 'Upgrade Required'
-                  : 'Add Custom Domain'}
+                  : hasActiveCustomDomain
+                    ? 'Domain Limit Reached'
+                    : 'Add Custom Domain'}
             </Button>
           </form>
+
+          {hasActiveCustomDomain && activeCustomDomain ? (
+            <p className="flex items-center gap-1.5 rounded-md border border-border/80 bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+              <Info className="h-3.5 w-3.5 shrink-0 text-primary" />
+              <span>
+                One active custom domain is allowed per academy.{' '}
+                <code className="font-mono text-foreground">
+                  {activeCustomDomain.host}
+                </code>{' '}
+                is currently active—remove it before adding another custom domain.
+              </span>
+            </p>
+          ) : null}
 
           {error ? (
             <p className="text-xs text-destructive" role="alert">
@@ -268,11 +324,28 @@ export function CustomDomainsPanel({
                       <Badge variant="default">Primary</Badge>
                     ) : null}
                     <Badge
-                      variant={domain.dns_verified ? 'secondary' : 'outline'}
+                      variant={domain.dns_verified ? 'outline' : 'outline'}
+                      className={
+                        domain.dns_verified
+                          ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:border-emerald-400/30 dark:bg-emerald-500/15 dark:text-emerald-300'
+                          : undefined
+                      }
                     >
                       {domain.dns_verified ? 'DNS Verified' : 'Pending DNS'}
                     </Badge>
-                    <Badge variant="muted">SSL: {domain.ssl_status}</Badge>
+                    <Badge
+                      variant={domain.ssl_status === 'active' ? 'outline' : 'muted'}
+                      className={
+                        domain.ssl_status === 'active'
+                          ? 'border-emerald-500/40 bg-emerald-500/15 font-medium text-emerald-700 dark:border-emerald-400/30 dark:bg-emerald-500/20 dark:text-emerald-300'
+                          : undefined
+                      }
+                    >
+                      {domain.ssl_status === 'active' ? (
+                        <ShieldCheck className="mr-1 h-3 w-3" />
+                      ) : null}
+                      SSL: {domain.ssl_status}
+                    </Badge>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
@@ -330,18 +403,26 @@ export function CustomDomainsPanel({
                         <code className="font-mono">
                           {domain.cname_target || cnameTarget}
                         </code>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleCopy(
-                              `cname-${domain._id}`,
-                              domain.cname_target || cnameTarget,
-                            )
-                          }
-                          className="text-primary hover:underline"
-                        >
-                          <Copy className="h-3 w-3" />
-                        </button>
+                        <span className="inline-flex shrink-0 items-center gap-1">
+                          {copiedKeys.has(`cname-${domain._id}`) ? (
+                            <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                              Copied
+                            </span>
+                          ) : null}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleCopy(
+                                `cname-${domain._id}`,
+                                domain.cname_target || cnameTarget,
+                              )
+                            }
+                            aria-label="Copy CNAME target"
+                            className="text-primary hover:opacity-80"
+                          >
+                            <Copy className="h-3 w-3" />
+                          </button>
+                        </span>
                       </div>
                     </div>
 
@@ -351,30 +432,36 @@ export function CustomDomainsPanel({
                           2. Add TXT Ownership Record
                         </p>
                         <p className="mt-1 text-muted-foreground">
-                          Host: <code>_openlms.{domain.host}</code>
+                          Host:{' '}
+                          <code>
+                            _{getDomainTxtPrefix(domain)}.{domain.host}
+                          </code>
                         </p>
                         <div className="mt-1 flex items-center gap-1.5">
                           <code className="truncate font-mono">
                             {domain.verification_token}
                           </code>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleCopy(
-                                `txt-${domain._id}`,
-                                domain.verification_token!,
-                              )
-                            }
-                            className="text-primary hover:underline"
-                          >
-                            <Copy className="h-3 w-3" />
-                          </button>
-                        </div>
-                        {copiedKey ? (
-                          <span className="text-[11px] text-primary">
-                            Copied
+                          <span className="inline-flex shrink-0 items-center gap-1">
+                            {copiedKeys.has(`txt-${domain._id}`) ? (
+                              <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                                Copied
+                              </span>
+                            ) : null}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleCopy(
+                                  `txt-${domain._id}`,
+                                  domain.verification_token!,
+                                )
+                              }
+                              aria-label="Copy TXT ownership token"
+                              className="text-primary hover:opacity-80"
+                            >
+                              <Copy className="h-3 w-3" />
+                            </button>
                           </span>
-                        ) : null}
+                        </div>
                       </div>
                     ) : null}
 
@@ -396,18 +483,26 @@ export function CustomDomainsPanel({
                               <code className="truncate font-mono">
                                 {challenge.value}
                               </code>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleCopy(
-                                    `ext-${domain._id}-${idx}`,
-                                    challenge.value,
-                                  )
-                                }
-                                className="text-primary hover:underline"
-                              >
-                                <Copy className="h-3 w-3" />
-                              </button>
+                              <span className="inline-flex shrink-0 items-center gap-1">
+                                {copiedKeys.has(`ext-${domain._id}-${idx}`) ? (
+                                  <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                                    Copied
+                                  </span>
+                                ) : null}
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleCopy(
+                                      `ext-${domain._id}-${idx}`,
+                                      challenge.value,
+                                    )
+                                  }
+                                  aria-label="Copy challenge value"
+                                  className="text-primary hover:opacity-80"
+                                >
+                                  <Copy className="h-3 w-3" />
+                                </button>
+                              </span>
                             </div>
                           </div>
                         ))}
@@ -465,7 +560,8 @@ export function CustomDomainsPanel({
                 GoDaddy, Namecheap, Route53), create a <strong>CNAME</strong>{' '}
                 pointing to{' '}
                 <code className="font-mono text-foreground">{cnameTarget}</code>{' '}
-                and add the <code className="font-mono">_openlms</code>{' '}
+                and add the{' '}
+                <code className="font-mono">_{txtRecordPrefix}</code>{' '}
                 <strong>TXT</strong> record shown above, then click{' '}
                 <strong>Verify DNS</strong>.
               </li>

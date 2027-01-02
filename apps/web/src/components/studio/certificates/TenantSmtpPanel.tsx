@@ -3,9 +3,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle,
+  ArrowUpRight,
   CheckCircle2,
   Eye,
   EyeOff,
+  Lock,
   MailCheck,
   Save,
   Send,
@@ -30,6 +32,7 @@ import {
   buildTenantClientHeaders,
   extractApiErrorMessage,
 } from '@/lib/client/tenant-client';
+import { getSaasPricingUrl } from '@/lib/client/tenant-usage';
 
 interface SmtpPreset {
   id: string;
@@ -81,10 +84,14 @@ const SMTP_PRESETS: SmtpPreset[] = [
 
 export function TenantSmtpPanel({
   tenantSlug,
+  tenantId,
   brandName,
+  whiteLabelSmtpAllowed = true,
 }: {
   tenantSlug: string;
+  tenantId?: string;
   brandName?: string;
+  whiteLabelSmtpAllowed?: boolean;
 }) {
   const [summary, setSummary] = useState<TenantSmtpConfigSummary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -282,6 +289,33 @@ export function TenantSmtpPanel({
 
   return (
     <div className="space-y-6">
+      {!whiteLabelSmtpAllowed ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm">
+          <div className="flex items-start gap-2.5">
+            <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300" />
+            <div>
+              <p className="font-semibold text-foreground">
+                Available on Starter and higher plans
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Upgrade your plan to configure custom SMTP and send academy
+                emails from your own domain.
+              </p>
+            </div>
+          </div>
+          <Button asChild size="sm" variant="default">
+            <a
+              href={getSaasPricingUrl(tenantId)}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Upgrade Plan
+              <ArrowUpRight className="ml-1 h-3.5 w-3.5" />
+            </a>
+          </Button>
+        </div>
+      ) : null}
+
       {/* Status Banner */}
       <Card>
         <CardContent className="flex flex-wrap items-center justify-between gap-4 p-5">
@@ -362,6 +396,14 @@ export function TenantSmtpPanel({
         </div>
       ) : null}
 
+      <fieldset
+        disabled={!whiteLabelSmtpAllowed}
+        className={
+          !whiteLabelSmtpAllowed
+            ? 'min-w-0 opacity-60 pointer-events-none select-none'
+            : 'min-w-0'
+        }
+      >
       <div className="grid gap-6 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <form onSubmit={handleSave}>
@@ -622,6 +664,7 @@ export function TenantSmtpPanel({
           </Card>
         </div>
       </div>
+      </fieldset>
     </div>
   );
 }

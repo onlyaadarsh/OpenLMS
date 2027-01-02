@@ -147,6 +147,27 @@ export class TenantService {
     ).toLowerCase();
   }
 
+  getTxtRecordPrefix(): string {
+    const raw = (
+      this.configService.get<string>('CUSTOM_DOMAIN_TXT_PREFIX') ||
+      process.env.CUSTOM_DOMAIN_TXT_PREFIX ||
+      'openlms'
+    )
+      .trim()
+      .toLowerCase()
+      .replace(/^_+/, '')
+      .replace(/[^a-z0-9-]/g, '');
+    return raw || 'openlms';
+  }
+
+  private resolveTxtPrefixFromToken(token?: string): string {
+    const match = /^([a-z0-9-]+)-verify=/i.exec(String(token || '').trim());
+    if (match?.[1]) {
+      return match[1].toLowerCase();
+    }
+    return this.getTxtRecordPrefix();
+  }
+
   private getShowcaseDemoHosts(): Set<string> {
     const raw =
       this.configService.get<string>('SHOWCASE_DEMO_HOSTS') ||
@@ -1182,6 +1203,7 @@ export class TenantService {
       customDomainsEnabled: this.isCustomDomainsEnabled(),
       vercelEdgeRoutingEnabled: this.isVercelEdgeRoutingEnabled(),
       cnameTarget: this.getConfiguredCnameTarget(vercelForTenant),
+      txtRecordPrefix: this.getTxtRecordPrefix(),
       providerMode: vercelForTenant
         ? ('vercel' as const)
         : this.cloudflareDomainsService?.isEnabled()
@@ -1250,6 +1272,22 @@ export class TenantService {
       throw new ConflictException(`Domain "${host}" is already registered`);
     }
 
+    const tenantDomains =
+      typeof this.tenantRepository.findDomainsByTenantLean === 'function'
+        ? await this.tenantRepository.findDomainsByTenantLean(tenantId)
+        : [];
+    const activeCustomDomain = tenantDomains.find(
+      (d) =>
+        d.type === DomainType.CUSTOM &&
+        Boolean(d.dns_verified) &&
+        d.ssl_status === SslStatus.ACTIVE,
+    );
+    if (activeCustomDomain) {
+      throw new ConflictException(
+        `Only one active custom domain is allowed per academy (${activeCustomDomain.host} is already active). Remove it before adding another domain.`,
+      );
+    }
+
     const useVercel = tenant
       ? await this.shouldUseVercelForPlan(tenant.plan)
       : this.isVercelEdgeRoutingEnabled();
@@ -1261,7 +1299,8 @@ export class TenantService {
         ? await this.cloudflareDomainsService.addCustomHostname(host)
         : null;
 
-    const verificationToken = `openlms-verify=${randomBytes(12).toString(
+    const txtPrefix = this.getTxtRecordPrefix();
+    const verificationToken = `${txtPrefix}-verify=${randomBytes(12).toString(
       'hex',
     )}`;
     const cnameTarget =
@@ -1298,7 +1337,7 @@ export class TenantService {
         : ('standard' as const),
       dnsInstructions: {
         cnameTarget,
-        txtRecordName: `_openlms.${host}`,
+        txtRecordName: `_${txtPrefix}.${host}`,
         txtRecordValue: verificationToken,
         externalChallenges: vercelSync?.externalChallenges ?? [],
       },
@@ -1325,9 +1364,11 @@ export class TenantService {
         ? await this.tenantRepository.findByIdLean(tenantId)
         : null;
 
+    const txtPrefix = this.resolveTxtPrefixFromToken(domain.verification_token);
+    const expectedTxtHost = `_${txtPrefix}.${domain.host}`;
     let verified = false;
     try {
-      const txtRecords = await dns.resolveTxt(`_openlms.${domain.host}`);
+      const txtRecords = await dns.resolveTxt(expectedTxtHost);
       const flattened = txtRecords.map((parts) => parts.join(''));
       verified = flattened.includes(domain.verification_token || '');
     } catch {
@@ -1336,7 +1377,7 @@ export class TenantService {
 
     if (!verified) {
       throw new BadRequestException(
-        `TXT record "_openlms.${domain.host}" does not match expected verification token`,
+        `TXT record "${expectedTxtHost}" does not match expected verification token`,
       );
     }
 
