@@ -25,7 +25,7 @@ async function bootstrap() {
   const config = loadWorkerConfig();
 
   console.log(
-    `[worker] Connecting to MongoDB and Redis queue "${config.queueName}" (concurrency=${config.concurrency}, storage=${config.storageProvider})`,
+    `[worker] Connecting to MongoDB and Redis queue "${config.queueName}" (concurrency=${config.concurrency}, uploadConcurrency=${config.uploadConcurrency}, threads=${config.ffmpegThreads}, preset=${config.ffmpegPreset}, scale=${config.ffmpegScaleFlags}, ladder=${config.abrLadderMode}, passthrough=${config.videoPassthroughEnabled}, storage=${config.storageProvider})`,
   );
 
   await mongoose.connect(config.mongodbUri);
@@ -37,6 +37,29 @@ async function bootstrap() {
     storage,
     progressStore,
   );
+
+  const unsubscribeCancellations = await progressStore
+    .subscribeCancellations((event) => {
+      const killed = tracker.cancelJob(
+        event.tenantId,
+        event.videoId,
+        event.version,
+        event.reason,
+      );
+      if (killed) {
+        console.log(
+          `[worker] Received cancel signal for video=${event.videoId} v${event.version ?? '?'} (reason=${event.reason})`,
+        );
+      }
+    })
+    .catch((err) => {
+      console.warn(
+        `[worker] Cancellation Pub/Sub unavailable (falling back to Redis key/DB checks): ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+      return null;
+    });
 
   const worker = new Worker(config.queueName, processor, {
     connection: redisConnection,
@@ -63,8 +86,11 @@ async function bootstrap() {
     shuttingDown = true;
     console.log(`[worker] Received ${signal}, shutting down cleanly...`);
     tracker.cancelAll();
+    if (unsubscribeCancellations) {
+      await unsubscribeCancellations().catch(() => {});
+    }
     await worker.close().catch(() => {});
-    await progressStore.close().catch(() => {});
+    await progressStore.close?.().catch(() => {});
     await mongoose.disconnect().catch(() => {});
     process.exit(0);
   };

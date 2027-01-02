@@ -27,10 +27,16 @@ export interface PlanEntitlements {
   maxCoursesPerAcademy: number | null;
   maxCourses: number | null;
   maxActiveStudentsPerMonth: number;
+  /** Total hosted video storage cap per academy in bytes (`null` = unlimited). */
+  maxVideoStorageBytes: number | null;
+  /** @deprecated Replaced by `maxVideoStorageBytes`. */
   maxHostedVideosPerAcademy: number | null;
+  /** @deprecated Replaced by `maxVideoStorageBytes`. */
   maxVideos: number | null;
-  maxVideoFileSizeBytes: number;
-  maxVideoBytes: number;
+  /** @deprecated Replaced by `maxVideoStorageBytes`. */
+  maxVideoFileSizeBytes: number | null;
+  /** @deprecated Replaced by `maxVideoStorageBytes`. */
+  maxVideoBytes: number | null;
   commissionPercent: 0;
   customDomains: boolean;
   edgeHosting: boolean;
@@ -42,8 +48,61 @@ export interface PlanEntitlements {
   featureFlags: PlanFeatureFlags;
 }
 
-const MiB = 1024 * 1024;
+const KiB = 1024;
+const MiB = 1024 * KiB;
 const GiB = 1024 * MiB;
+const TiB = 1024 * GiB;
+
+export function formatStorageBytes(bytes: number | null | undefined): string {
+  if (bytes === null || bytes === undefined) {
+    return 'Unlimited';
+  }
+  const value = Math.max(0, Number(bytes));
+  if (!Number.isFinite(value)) {
+    return '0 B';
+  }
+  if (value < KiB) {
+    return `${Math.round(value)} B`;
+  }
+  if (value < MiB) {
+    return `${(value / KiB).toFixed(1).replace(/\.0$/, '')} KB`;
+  }
+  if (value < GiB) {
+    return `${(value / MiB).toFixed(1).replace(/\.0$/, '')} MB`;
+  }
+  if (value < TiB) {
+    return `${(value / GiB).toFixed(1).replace(/\.0$/, '')} GB`;
+  }
+  return `${(value / TiB).toFixed(1).replace(/\.0$/, '')} TB`;
+}
+
+export function isTopPlanTier(
+  planKey?: string | null,
+  entitlements?: Pick<
+    PlanEntitlements,
+    'plan' | 'rank' | 'maxCourses' | 'maxVideoStorageBytes' | 'edgeHosting'
+  > | null,
+  catalog?: Array<Pick<PlanEntitlements, 'plan' | 'rank'>>,
+): boolean {
+  const key = String(planKey || entitlements?.plan || '')
+    .trim()
+    .toLowerCase();
+  if (catalog && catalog.length > 0 && entitlements) {
+    const maxRank = Math.max(...catalog.map((p) => Number(p.rank ?? 0)));
+    return Number(entitlements.rank ?? 0) >= maxRank;
+  }
+  return (
+    key === 'scale' ||
+    key === 'platinum' ||
+    key === 'enterprise' ||
+    Boolean(
+      entitlements &&
+        entitlements.maxCourses === null &&
+        entitlements.maxVideoStorageBytes === null &&
+        entitlements.edgeHosting,
+    )
+  );
+}
 
 function definePlan(
   plan: CanonicalTenantPlanId,
@@ -54,6 +113,7 @@ function definePlan(
     | 'maxVideos'
     | 'maxVideoBytes'
     | 'maxVideoFileSizeBytes'
+    | 'maxHostedVideosPerAcademy'
     | 'commissionPercent'
     | 'hostingTarget'
     | 'edgeHosting'
@@ -62,8 +122,9 @@ function definePlan(
     | 'whiteLabelSmtp'
   > & {
     maxCoursesPerAcademy: number | null;
-    maxHostedVideosPerAcademy: number;
-    maxVideoFileSizeBytes: number;
+    maxVideoStorageBytes: number | null;
+    maxHostedVideosPerAcademy?: number | null;
+    maxVideoFileSizeBytes?: number | null;
     edgeHosting?: boolean;
     paymentGateways?: boolean;
     whiteLabelSmtp?: boolean;
@@ -76,8 +137,11 @@ function definePlan(
     ...values,
     plan,
     maxCourses: values.maxCoursesPerAcademy,
-    maxVideos: values.maxHostedVideosPerAcademy,
-    maxVideoBytes: values.maxVideoFileSizeBytes,
+    maxVideoStorageBytes: values.maxVideoStorageBytes,
+    maxHostedVideosPerAcademy: values.maxHostedVideosPerAcademy ?? null,
+    maxVideos: values.maxHostedVideosPerAcademy ?? null,
+    maxVideoFileSizeBytes: values.maxVideoFileSizeBytes ?? null,
+    maxVideoBytes: values.maxVideoFileSizeBytes ?? null,
     commissionPercent: 0,
     edgeHosting,
     hostingTarget: values.hostingTarget ?? (edgeHosting ? 'vercel' : 'vps'),
@@ -101,14 +165,13 @@ export const PLANS: Record<CanonicalTenantPlanId, PlanEntitlements> = {
     maxAcademies: 1,
     maxCoursesPerAcademy: 1,
     maxActiveStudentsPerMonth: 25,
-    maxHostedVideosPerAcademy: 5,
-    maxVideoFileSizeBytes: 100 * MiB,
+    maxVideoStorageBytes: GiB,
     customDomains: false,
     features: [
       '1 academy',
       '1 course',
       '25 active students each month',
-      '5 hosted videos, up to 100 MB each',
+      '1 GB video storage',
       'Free academy address',
       'Unlimited external and unlisted YouTube videos',
       '0% platform commission',
@@ -137,14 +200,13 @@ export const PLANS: Record<CanonicalTenantPlanId, PlanEntitlements> = {
     maxAcademies: 1,
     maxCoursesPerAcademy: 10,
     maxActiveStudentsPerMonth: 250,
-    maxHostedVideosPerAcademy: 50,
-    maxVideoFileSizeBytes: 500 * MiB,
+    maxVideoStorageBytes: 20 * GiB,
     customDomains: true,
     features: [
       '1 academy',
       '10 courses',
       '250 active students each month',
-      '50 hosted videos, up to 500 MB each',
+      '20 GB video storage',
       'Custom domain with automatic SSL',
       'Unlimited external and unlisted YouTube videos',
       '0% platform commission',
@@ -174,14 +236,13 @@ export const PLANS: Record<CanonicalTenantPlanId, PlanEntitlements> = {
     maxAcademies: 2,
     maxCoursesPerAcademy: 50,
     maxActiveStudentsPerMonth: 1000,
-    maxHostedVideosPerAcademy: 200,
-    maxVideoFileSizeBytes: GiB,
+    maxVideoStorageBytes: 50 * GiB,
     customDomains: true,
     features: [
       '2 academies',
       '50 courses per academy',
       '1,000 active students per academy each month',
-      '200 hosted videos per academy, up to 1 GB each',
+      '50 GB video storage per academy',
       'Custom domain with automatic SSL',
       'Certificates and AI Study Tutor with your own AI key',
       'Unlimited external and unlisted YouTube videos',
@@ -212,14 +273,13 @@ export const PLANS: Record<CanonicalTenantPlanId, PlanEntitlements> = {
     maxAcademies: 3,
     maxCoursesPerAcademy: null,
     maxActiveStudentsPerMonth: 3000,
-    maxHostedVideosPerAcademy: 500,
-    maxVideoFileSizeBytes: 2 * GiB,
+    maxVideoStorageBytes: TiB,
     customDomains: true,
     features: [
       '3 academies',
       'Unlimited courses per academy',
       '3,000 active students per academy each month',
-      '500 hosted videos per academy, up to 2 GB each',
+      '1 TB video storage per academy',
       'Custom domain with automatic SSL',
       'Certificates and AI Study Tutor with your own AI key',
       'Webhooks, API access, and priority support',

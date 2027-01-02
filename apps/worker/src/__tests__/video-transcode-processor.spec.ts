@@ -63,7 +63,13 @@ const baseConfig = {
   awsRegion: 'ap-mumbai-1',
   awsBucketName: 'openlms',
   concurrency: 1,
-  ffmpegThreads: 1,
+  uploadConcurrency: 12,
+  ffmpegThreads: 0,
+  ffmpegPreset: 'veryfast' as const,
+  ffmpegScaleFlags: 'bilinear' as const,
+  ffmpegCrf: 24,
+  abrLadderMode: 'compact' as const,
+  videoPassthroughEnabled: true,
   ffmpegBin: 'ffmpeg',
   ffprobeBin: 'ffprobe',
   maxDurationSeconds: 14400,
@@ -116,6 +122,7 @@ describe('createVideoTranscodeProcessor Redis live state', () => {
       uploadHlsDirectoryAtomically: vi.fn(async ({ remotePrefix }) => ({
         masterKey: `${remotePrefix}/master.m3u8`,
         dirByteSizes: new Map([['v0', 1024]]),
+        totalOutputBytes: 1024,
       })),
     };
 
@@ -237,5 +244,130 @@ describe('createVideoTranscodeProcessor Redis live state', () => {
         status: VideoProcessingStatus.FAILED,
       }),
     );
+  });
+
+  it('kills active FFmpeg subprocess on cancelJob and skips preview/upload without writing FAILED', async () => {
+    vi.spyOn(WorkerVideoAssetModel, 'findOne').mockReturnValue({
+      lean: vi.fn().mockResolvedValue({
+        _id: 'vid-cancel-1',
+        tenant_id: 'ten-1',
+        status: VideoProcessingStatus.QUEUED,
+        progress_percent: 2,
+        processing_version: 1,
+      }),
+    } as any);
+
+    const dbUpdates: Array<Record<string, any>> = [];
+    vi.spyOn(WorkerVideoAssetModel, 'findOneAndUpdate').mockImplementation(((_q: any, update: any) => {
+      dbUpdates.push(update.$set);
+      return Promise.resolve({} as any);
+    }) as any);
+
+    const progressStore: VideoProgressStore = {
+      setProgress: vi.fn().mockResolvedValue(undefined),
+      publishTerminalEvent: vi.fn().mockResolvedValue(undefined),
+      clearProgress: vi.fn().mockResolvedValue(undefined),
+      isCancelled: vi.fn().mockResolvedValue(false),
+    };
+
+    const uploadSpy = vi.fn();
+    const storageMock: any = {
+      downloadToFile: vi.fn(async (_key: string, destPath: string) => {
+        await fs.ensureDir(path.dirname(destPath));
+        await fs.writeFile(destPath, 'mock-mp4-bytes');
+      }),
+      uploadHlsDirectoryAtomically: uploadSpy,
+    };
+
+    const { processor, tracker } = createVideoTranscodeProcessor(
+      baseConfig,
+      storageMock,
+      progressStore,
+    );
+
+    const jobPromise = processor({
+      id: 'video-vid-cancel-1-v1',
+      data: {
+        videoId: 'vid-cancel-1',
+        tenantId: 'ten-1',
+        sourceKey: 'tenants/ten-1/videos/vid-cancel-1/source/input.mp4',
+        version: 1,
+      },
+      attemptsMade: 0,
+      opts: { attempts: 3 },
+      updateProgress: vi.fn().mockResolvedValue(undefined),
+    } as any);
+
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const cancelled = tracker.cancelJob('ten-1', 'vid-cancel-1', 1, 'deleted');
+    expect(cancelled).toBe(true);
+
+    const result = await jobPromise;
+    expect(result).toEqual({ cancelled: true, reason: 'deleted' });
+    expect(uploadSpy).not.toHaveBeenCalled();
+    expect(dbUpdates).toHaveLength(0);
+    expect(progressStore.publishTerminalEvent).not.toHaveBeenCalled();
+    expect(progressStore.clearProgress).toHaveBeenCalledWith(
+      'ten-1',
+      'vid-cancel-1',
+    );
+  });
+
+  it('aborts before upload when Redis cancel flag is set even if Pub/Sub missed the signal', async () => {
+    vi.spyOn(WorkerVideoAssetModel, 'findOne').mockReturnValue({
+      lean: vi.fn().mockResolvedValue({
+        _id: 'vid-cancel-2',
+        tenant_id: 'ten-1',
+        status: VideoProcessingStatus.QUEUED,
+        progress_percent: 2,
+        processing_version: 1,
+      }),
+    } as any);
+
+    const uploadSpy = vi.fn();
+    const isCancelledMock = vi
+      .fn()
+      .mockResolvedValueOnce(false) // before start
+      .mockResolvedValueOnce(false) // after download
+      .mockResolvedValueOnce(false) // after probe
+      .mockResolvedValue(true); // during transcode / before upload
+
+    const progressStore: VideoProgressStore = {
+      setProgress: vi.fn().mockResolvedValue(undefined),
+      publishTerminalEvent: vi.fn().mockResolvedValue(undefined),
+      clearProgress: vi.fn().mockResolvedValue(undefined),
+      isCancelled: isCancelledMock,
+    };
+
+    const storageMock: any = {
+      downloadToFile: vi.fn(async (_key: string, destPath: string) => {
+        await fs.ensureDir(path.dirname(destPath));
+        await fs.writeFile(destPath, 'mock-mp4-bytes');
+      }),
+      uploadHlsDirectoryAtomically: uploadSpy,
+    };
+
+    const { processor } = createVideoTranscodeProcessor(
+      baseConfig,
+      storageMock,
+      progressStore,
+    );
+
+    const result = await processor({
+      id: 'video-vid-cancel-2-v1',
+      data: {
+        videoId: 'vid-cancel-2',
+        tenantId: 'ten-1',
+        sourceKey: 'tenants/ten-1/videos/vid-cancel-2/source/input.mp4',
+        version: 1,
+      },
+      attemptsMade: 0,
+      opts: { attempts: 3 },
+      updateProgress: vi.fn().mockResolvedValue(undefined),
+    } as any);
+
+    expect(result).toEqual({ cancelled: true, reason: 'deleted' });
+    expect(uploadSpy).not.toHaveBeenCalled();
+    expect(progressStore.publishTerminalEvent).not.toHaveBeenCalled();
   });
 });

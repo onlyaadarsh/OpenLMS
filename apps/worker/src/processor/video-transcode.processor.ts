@@ -13,6 +13,7 @@ import type { WorkerConfig } from '../config';
 import { WorkerVideoAssetModel } from '../db/video-asset.model';
 import {
   buildFfmpegHlsArgs,
+  computeStoryboardSpec,
   getDisplayDimensions,
   selectAbrLadder,
 } from '../ffmpeg/abr-ladder';
@@ -25,6 +26,29 @@ import { WorkerStorage } from '../storage/worker-storage';
 
 export interface ActiveSubprocessTracker {
   cancelAll(): void;
+  cancelJob(
+    tenantId: string,
+    videoId: string,
+    version?: number,
+    reason?: 'deleted' | 'superseded',
+  ): boolean;
+}
+
+class TranscodeCancelledError extends Error {
+  constructor(public readonly reason: string) {
+    super(`Transcode cancelled: ${reason}`);
+    this.name = 'TranscodeCancelledError';
+  }
+}
+
+interface ActiveJobHandle {
+  tenantId: string;
+  videoId: string;
+  version: number;
+  aborted: boolean;
+  cancelReason: 'deleted' | 'superseded';
+  process?: ReturnType<typeof spawn>;
+  killTimer?: NodeJS.Timeout;
 }
 
 export function createVideoTranscodeProcessor(
@@ -33,17 +57,47 @@ export function createVideoTranscodeProcessor(
   progressStore?: VideoProgressStore,
 ) {
   const activeProcesses = new Set<ReturnType<typeof spawn>>();
+  const activeJobs = new Map<string, ActiveJobHandle>();
+
+  const killSubprocessGracefully = (handle: ActiveJobHandle) => {
+    const proc = handle.process;
+    if (!proc) return;
+    try {
+      proc.kill('SIGTERM');
+    } catch {
+      return;
+    }
+    if (!handle.killTimer) {
+      handle.killTimer = setTimeout(() => {
+        try {
+          if (activeProcesses.has(proc)) {
+            proc.kill('SIGKILL');
+          }
+        } catch {
+          // ignore already-exited child
+        }
+      }, 3000);
+      handle.killTimer.unref?.();
+    }
+  };
 
   const runFfmpegWithProgress = (params: {
     args: string[];
     durationSeconds: number;
+    handle: ActiveJobHandle;
     onProgress: (fraction: number) => void;
   }) => {
     return new Promise<void>((resolve, reject) => {
+      if (params.handle.aborted) {
+        reject(new TranscodeCancelledError(params.handle.cancelReason));
+        return;
+      }
+
       const child = spawn(config.ffmpegBin, params.args, {
         stdio: ['ignore', 'pipe', 'pipe'],
       });
       activeProcesses.add(child);
+      params.handle.process = child;
 
       let stderrTail = '';
       let settled = false;
@@ -59,6 +113,18 @@ export function createVideoTranscodeProcessor(
           );
         }
       }, config.jobTimeoutMs);
+
+      const clearChildRefs = () => {
+        clearTimeout(timer);
+        if (params.handle.killTimer) {
+          clearTimeout(params.handle.killTimer);
+          params.handle.killTimer = undefined;
+        }
+        activeProcesses.delete(child);
+        if (params.handle.process === child) {
+          params.handle.process = undefined;
+        }
+      };
 
       child.stdout.setEncoding('utf8');
       child.stdout.on('data', (chunk: string) => {
@@ -79,20 +145,24 @@ export function createVideoTranscodeProcessor(
       });
 
       child.on('error', (err) => {
-        clearTimeout(timer);
-        activeProcesses.delete(child);
+        clearChildRefs();
         if (!settled) {
           settled = true;
-          reject(err);
+          if (params.handle.aborted) {
+            reject(new TranscodeCancelledError(params.handle.cancelReason));
+          } else {
+            reject(err);
+          }
         }
       });
 
       child.on('close', (code, signal) => {
-        clearTimeout(timer);
-        activeProcesses.delete(child);
+        clearChildRefs();
         if (settled) return;
         settled = true;
-        if (code === 0) {
+        if (params.handle.aborted) {
+          reject(new TranscodeCancelledError(params.handle.cancelReason));
+        } else if (code === 0) {
           resolve();
         } else {
           reject(
@@ -107,6 +177,14 @@ export function createVideoTranscodeProcessor(
 
   const processor = async (job: Job<VideoTranscodeJobPayload>) => {
     const { videoId, tenantId, sourceKey, version } = job.data;
+
+    if (await progressStore?.isCancelled?.(tenantId, videoId)) {
+      console.log(
+        `[worker] Cancelled job ${job.id} (video=${videoId}, v${version}): cancelled before start`,
+      );
+      await progressStore?.clearProgress(tenantId, videoId);
+      return { cancelled: true, reason: 'Video deleted or superseded' };
+    }
 
     const currentDoc = await WorkerVideoAssetModel.findOne({
       _id: videoId,
@@ -124,6 +202,16 @@ export function createVideoTranscodeProcessor(
       };
     }
 
+    const jobKey = `${tenantId}:${videoId}`;
+    const handle: ActiveJobHandle = {
+      tenantId,
+      videoId,
+      version,
+      aborted: false,
+      cancelReason: 'deleted',
+    };
+    activeJobs.set(jobKey, handle);
+
     const workDir = path.join(
       os.tmpdir(),
       `openlms-hls-${videoId}-v${version}-${Date.now()}`,
@@ -133,6 +221,31 @@ export function createVideoTranscodeProcessor(
       `source${path.extname(sourceKey) || '.mp4'}`,
     );
     const hlsOutputDir = path.join(workDir, 'hls');
+
+    const assertNotCancelled = async () => {
+      if (handle.aborted) {
+        throw new TranscodeCancelledError(handle.cancelReason);
+      }
+      if (await progressStore?.isCancelled?.(tenantId, videoId)) {
+        handle.aborted = true;
+        handle.cancelReason = 'deleted';
+        throw new TranscodeCancelledError('deleted');
+      }
+      const doc = await WorkerVideoAssetModel.findOne({
+        _id: videoId,
+        tenant_id: tenantId,
+      }).lean();
+      if (!doc || doc.status === VideoProcessingStatus.DELETED) {
+        handle.aborted = true;
+        handle.cancelReason = 'deleted';
+        throw new TranscodeCancelledError('deleted');
+      }
+      if (Number(doc.processing_version || 1) !== version) {
+        handle.aborted = true;
+        handle.cancelReason = 'superseded';
+        throw new TranscodeCancelledError('superseded');
+      }
+    };
 
     const safeDbUpdate = async (fields: Record<string, any>) => {
       await WorkerVideoAssetModel.findOneAndUpdate(
@@ -177,6 +290,7 @@ export function createVideoTranscodeProcessor(
         >
       >,
     ) => {
+      if (handle.aborted) return;
       Object.assign(liveState, patch, {
         updatedAt: new Date().toISOString(),
       });
@@ -209,7 +323,12 @@ export function createVideoTranscodeProcessor(
     };
 
     try {
+      const startedAt = Date.now();
       await fs.ensureDir(hlsOutputDir);
+
+      console.log(
+        `[worker] Started job ${job.id} (video=${videoId}, v${version}, source=${sourceKey})`,
+      );
 
       await reportLiveProgress({
         status: VideoProcessingStatus.VALIDATING,
@@ -218,15 +337,40 @@ export function createVideoTranscodeProcessor(
         errorMessage: undefined,
       });
 
+      const downloadStart = Date.now();
       await storage.downloadToFile(sourceKey, inputPath);
+      const downloadMs = Date.now() - downloadStart;
+      await assertNotCancelled();
+      const inputSizeBytes = (await fs.stat(inputPath).catch(() => ({ size: 0 }))).size;
 
+      const probeStart = Date.now();
       const probe = await probeMediaFile({
         inputPath,
         ffprobeBin: config.ffprobeBin,
         maxDurationSeconds: config.maxDurationSeconds,
       });
+      const probeMs = Date.now() - probeStart;
+      await assertNotCancelled();
       const displayDims = getDisplayDimensions(probe);
-      const ladder = selectAbrLadder(probe);
+      const ladder = selectAbrLadder(probe, config.abrLadderMode);
+      const storyboardSpec = computeStoryboardSpec(probe.durationSeconds);
+
+      const { args, videoMode, audioMode, renditionsMeta } = buildFfmpegHlsArgs({
+        inputPath,
+        outputDir: hlsOutputDir,
+        probe,
+        ladder,
+        threads: config.ffmpegThreads,
+        hlsSegmentDurationSeconds: config.hlsSegmentDurationSeconds,
+        preset: config.ffmpegPreset,
+        scaleFlags: config.ffmpegScaleFlags,
+        crf: config.ffmpegCrf,
+        allowVideoPassthrough: config.videoPassthroughEnabled,
+      });
+
+      console.log(
+        `[worker] Transcoding video=${videoId} v${version} (${displayDims.width}x${displayDims.height}, ${Math.round(probe.durationSeconds)}s, ${(inputSizeBytes / (1024 * 1024)).toFixed(1)} MB) -> ${ladder.map((r) => r.name).join('/')} (video=${videoMode}, audio=${audioMode}, preset=${config.ffmpegPreset}, threads=${config.ffmpegThreads === 0 ? 'auto' : config.ffmpegThreads})`,
+      );
 
       await reportLiveProgress({
         status: VideoProcessingStatus.TRANSCODING,
@@ -239,34 +383,53 @@ export function createVideoTranscodeProcessor(
         hasAudio: probe.hasAudio,
       });
 
-      const { args, renditionsMeta } = buildFfmpegHlsArgs({
-        inputPath,
-        outputDir: hlsOutputDir,
-        probe,
-        ladder,
-        threads: config.ffmpegThreads,
-        hlsSegmentDurationSeconds: config.hlsSegmentDurationSeconds,
-      });
-
       let lastReportedPct = 15;
       let lastReportAt = Date.now();
+      let lastLoggedPct = 15;
+      const transcodeStart = Date.now();
 
       await runFfmpegWithProgress({
         args,
         durationSeconds: probe.durationSeconds,
+        handle,
         onProgress: (fraction) => {
           const pct = Math.min(82, Math.round(15 + fraction * 67));
           const now = Date.now();
           if (pct - lastReportedPct >= 5 || now - lastReportAt >= 3000) {
             lastReportedPct = pct;
             lastReportAt = now;
-            void reportLiveProgress({
-              progressPercent: pct,
-              processingStage: `Encoding HLS bitrates (${pct}%)`,
-            });
+            void (async () => {
+              if (
+                !handle.aborted &&
+                (await progressStore?.isCancelled?.(tenantId, videoId))
+              ) {
+                handle.aborted = true;
+                handle.cancelReason = 'deleted';
+                killSubprocessGracefully(handle);
+                return;
+              }
+              await reportLiveProgress({
+                progressPercent: pct,
+                processingStage: `Encoding HLS bitrates (${pct}%)`,
+              });
+            })();
+            if (pct - lastLoggedPct >= 10 || pct === 82) {
+              lastLoggedPct = pct;
+              console.log(
+                `[worker] Progress video=${videoId} v${version}: ${pct}% (${Math.round((now - transcodeStart) / 1000)}s elapsed)`,
+              );
+            }
           }
         },
       });
+      const transcodeMs = Date.now() - transcodeStart;
+
+      // Guard before generating previews and strictly before uploading HLS segments
+      await assertNotCancelled();
+
+      console.log(
+        `[worker] Packaging video=${videoId} v${version}: generating poster & uploading HLS segments (transcodeMs=${transcodeMs})`,
+      );
 
       await reportLiveProgress({
         status: VideoProcessingStatus.PACKAGING,
@@ -274,19 +437,33 @@ export function createVideoTranscodeProcessor(
         processingStage: 'Generating poster thumbnails and uploading HLS segments',
       });
 
+      const previewStart = Date.now();
       const previews = await generateVisualPreviews({
         inputPath,
         outputDir: hlsOutputDir,
         durationSeconds: probe.durationSeconds,
         ffmpegBin: config.ffmpegBin,
+        storyboardSpec,
       });
+      const previewMs = Date.now() - previewStart;
+
+      // Critical guard: never write orphaned HLS files back into storage after deletion
+      await assertNotCancelled();
 
       const remotePrefix = `tenants/${tenantId}/videos/${videoId}/hls/v${version}`;
-      const { masterKey, dirByteSizes } =
+      const uploadStart = Date.now();
+      const { masterKey, dirByteSizes, totalOutputBytes } =
         await storage.uploadHlsDirectoryAtomically({
           localDir: hlsOutputDir,
           remotePrefix,
+          concurrency: config.uploadConcurrency,
         });
+      const uploadMs = Date.now() - uploadStart;
+      const totalMs = Date.now() - startedAt;
+
+      console.log(
+        `[worker] Transcode timings video=${videoId} v${version} totalMs=${totalMs} downloadMs=${downloadMs} probeMs=${probeMs} transcodeMs=${transcodeMs} previewMs=${previewMs} uploadMs=${uploadMs} rungs=${ladder.map((r) => r.name).join(',')} preset=${config.ffmpegPreset} scale=${config.ffmpegScaleFlags} video=${videoMode} audio=${audioMode} inBytes=${inputSizeBytes} outBytes=${totalOutputBytes ?? 0}`,
+      );
 
       const renditions: VideoRendition[] = renditionsMeta.map((meta, idx) => ({
         name: meta.name,
@@ -339,6 +516,16 @@ export function createVideoTranscodeProcessor(
         renditionCount: renditions.length,
       };
     } catch (err) {
+      if (err instanceof TranscodeCancelledError || handle.aborted) {
+        const reason =
+          err instanceof TranscodeCancelledError ? err.reason : handle.cancelReason;
+        console.log(
+          `[worker] Cancelled job ${job.id} (video=${videoId}, v${version}): ${reason}`,
+        );
+        await progressStore?.clearProgress(tenantId, videoId);
+        return { cancelled: true, reason };
+      }
+
       const message =
         err instanceof Error ? err.message : 'Unexpected transcoding failure';
       const isFinalAttempt =
@@ -377,15 +564,41 @@ export function createVideoTranscodeProcessor(
 
       throw err;
     } finally {
+      if (handle.killTimer) {
+        clearTimeout(handle.killTimer);
+      }
+      if (activeJobs.get(jobKey) === handle) {
+        activeJobs.delete(jobKey);
+      }
       await fs.remove(workDir).catch(() => {});
     }
   };
 
   const tracker: ActiveSubprocessTracker = {
     cancelAll() {
-      for (const proc of activeProcesses) {
-        proc.kill('SIGTERM');
+      for (const handle of activeJobs.values()) {
+        handle.aborted = true;
+        handle.cancelReason = 'deleted';
+        killSubprocessGracefully(handle);
       }
+      for (const proc of activeProcesses) {
+        try {
+          proc.kill('SIGTERM');
+        } catch {
+          // ignore
+        }
+      }
+    },
+    cancelJob(tenantId, videoId, version, reason = 'deleted') {
+      const handle = activeJobs.get(`${tenantId}:${videoId}`);
+      if (!handle) return false;
+      if (version !== undefined && handle.version !== version) {
+        return false;
+      }
+      handle.aborted = true;
+      handle.cancelReason = reason;
+      killSubprocessGracefully(handle);
+      return true;
     },
   };
 

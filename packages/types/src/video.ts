@@ -140,6 +140,15 @@ export interface VideoTranscodeLiveProgress {
   updatedAt: string;
 }
 
+export const VIDEO_CANCEL_CHANNEL = 'video:cancel:events';
+
+export interface VideoCancelEvent {
+  tenantId: string;
+  videoId: string;
+  version?: number;
+  reason: 'deleted' | 'superseded';
+}
+
 export function buildVideoProgressCacheKey(
   tenantId: string,
   videoId: string,
@@ -149,4 +158,11 @@ export function buildVideoProgressCacheKey(
 
 export function buildVideoProgressChannel(tenantId: string): string {
   return `video:progress:events:${tenantId}`;
+}
+
+export function buildVideoCancelKey(
+  tenantId: string,
+  videoId: string,
+): string {
+  return `video:cancel:${tenantId}:${videoId}`;
 }

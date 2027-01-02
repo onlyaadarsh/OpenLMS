@@ -216,4 +216,120 @@ describe('PlanCatalogService (config -> DB sync)', () => {
       }),
     );
   });
+
+  it('allows plans.config.json to override canonical plan storage caps and detects alias collisions', async () => {
+    const configPath = path.join(tmpDir, 'plans.override.json');
+    fs.writeFileSync(
+      configPath,
+      JSON.stringify({
+        version: 1,
+        plans: [
+          {
+            plan: 'starter',
+            label: 'Starter Custom',
+            tagline: 'Custom storage cap',
+            rank: 1,
+            monthlyPriceInr: 999,
+            monthlyPriceUsd: 0,
+            maxAcademies: 1,
+            maxCourses: 12,
+            maxVideoStorageBytes: 30 * 1024 ** 3,
+            customDomains: true,
+            edgeHosting: false,
+            hostingTarget: 'vps',
+            features: ['30 GB video storage'],
+          },
+          {
+            plan: 'enterprise-unlimited',
+            label: 'Enterprise Unlimited',
+            tagline: 'Unlimited storage',
+            rank: 4,
+            monthlyPriceInr: 9999,
+            monthlyPriceUsd: 120,
+            maxAcademies: 10,
+            maxCourses: null,
+            maxVideoStorageBytes: null,
+            customDomains: true,
+            edgeHosting: true,
+            hostingTarget: 'vercel',
+            features: ['Unlimited video storage'],
+          },
+        ],
+      }),
+    );
+
+    const dbRows = new Map<string, Record<string, any>>();
+    const planModelMock: any = {
+      updateOne: jest.fn(async ({ key }: { key: string }, update: any) => {
+        dbRows.set(key, { ...update.$set });
+      }),
+      updateMany: jest.fn(async () => undefined),
+      find: jest.fn(() => ({
+        sort: () => ({
+          lean: () => ({
+            exec: async () =>
+              Array.from(dbRows.values()).sort(
+                (a, b) => Number(a.rank) - Number(b.rank),
+              ),
+          }),
+        }),
+      })),
+    };
+
+    const catalogService = new PlanCatalogService(
+      planModelMock,
+      new ConfigService({ PLATFORM_PLANS_CONFIG_PATH: configPath }),
+      cacheService,
+    );
+
+    await catalogService.syncFromConfig();
+    const starter = await catalogService.getPlanEntitlements('starter');
+    expect(starter.label).toBe('Starter Custom');
+    expect(starter.maxVideoStorageBytes).toBe(30 * 1024 ** 3);
+    expect(starter.maxCourses).toBe(12);
+
+    const enterprise = await catalogService.getPlanEntitlements(
+      'enterprise-unlimited',
+    );
+    expect(enterprise.maxVideoStorageBytes).toBeNull();
+
+    const collisionPath = path.join(tmpDir, 'plans.collision.json');
+    fs.writeFileSync(
+      collisionPath,
+      JSON.stringify({
+        version: 1,
+        plans: [
+          {
+            plan: 'demo',
+            label: 'Demo',
+            tagline: 'Demo tier',
+            monthlyPriceInr: 0,
+            monthlyPriceUsd: 0,
+            maxAcademies: 1,
+            maxCourses: 1,
+            maxVideoStorageBytes: 1024 ** 3,
+          },
+          {
+            plan: 'free',
+            label: 'Free',
+            tagline: 'Free tier',
+            monthlyPriceInr: 0,
+            monthlyPriceUsd: 0,
+            maxAcademies: 1,
+            maxCourses: 1,
+            maxVideoStorageBytes: 1024 ** 3,
+          },
+        ],
+      }),
+    );
+
+    const collidingService = new PlanCatalogService(
+      planModelMock,
+      new ConfigService({ PLATFORM_PLANS_CONFIG_PATH: collisionPath }),
+      cacheService,
+    );
+    expect(() => collidingService.loadConfiguredPlans()).toThrow(
+      /Duplicate plan key "free"/,
+    );
+  });
 });

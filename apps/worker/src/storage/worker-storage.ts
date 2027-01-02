@@ -141,15 +141,29 @@ export class WorkerStorage {
   async uploadHlsDirectoryAtomically(params: {
     localDir: string;
     remotePrefix: string;
-  }): Promise<{ masterKey: string; dirByteSizes: Map<string, number> }> {
+    concurrency?: number;
+  }): Promise<{
+    masterKey: string;
+    dirByteSizes: Map<string, number>;
+    totalOutputBytes: number;
+  }> {
     const allFiles = await listFilesRecursive(params.localDir);
     const segmentsAndVisuals: string[] = [];
     const variantPlaylists: string[] = [];
     let masterFile: string | null = null;
     const dirByteSizes = new Map<string, number>();
+    let totalOutputBytes = 0;
 
-    for (const fullPath of allFiles) {
-      const rel = path.relative(params.localDir, fullPath).split(path.sep).join('/');
+    const fileStats = await Promise.all(
+      allFiles.map(async (fullPath) => ({
+        fullPath,
+        rel: path.relative(params.localDir, fullPath).split(path.sep).join('/'),
+        stat: await fs.stat(fullPath),
+      })),
+    );
+
+    for (const { fullPath, rel, stat } of fileStats) {
+      totalOutputBytes += stat.size;
       if (rel === 'master.m3u8') {
         masterFile = fullPath;
         continue;
@@ -161,7 +175,6 @@ export class WorkerStorage {
         segmentsAndVisuals.push(fullPath);
       }
 
-      const stat = await fs.stat(fullPath);
       const topFolder = rel.includes('/') ? rel.split('/')[0] : '';
       if (topFolder) {
         dirByteSizes.set(
@@ -175,10 +188,15 @@ export class WorkerStorage {
       throw new Error('FFmpeg did not emit master.m3u8');
     }
 
+    const defaultBatchSize = Math.max(
+      1,
+      Math.min(32, params.concurrency ?? this.config.uploadConcurrency ?? 12),
+    );
+
     const uploadBatch = async (
       files: string[],
       cacheControl: string,
-      batchSize = 6,
+      batchSize = defaultBatchSize,
     ) => {
       for (let i = 0; i < files.length; i += batchSize) {
         const chunk = files.slice(i, i + batchSize);
@@ -207,6 +225,6 @@ export class WorkerStorage {
     const masterKey = normalizeKey(`${params.remotePrefix}/master.m3u8`);
     await this.uploadFile(masterFile, masterKey, 'no-store');
 
-    return { masterKey, dirByteSizes };
+    return { masterKey, dirByteSizes, totalOutputBytes };
   }
 }

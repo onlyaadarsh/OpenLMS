@@ -840,7 +840,7 @@ export class TenantService {
     );
   }
 
-  private async resolveEffectiveTenantPlan(
+  async resolveEffectiveTenantPlan(
     tenant: Record<string, any>,
   ): Promise<string> {
     if (
@@ -867,15 +867,19 @@ export class TenantService {
     const plan = await this.resolveEffectiveTenantPlan(tenant);
     const entitlements = await this.resolveCatalogPlan(plan);
     const vercelForTenant = await this.shouldUseVercelForPlan(plan);
-    const [coursesCount, videosCount, domains] = await Promise.all([
-      typeof this.tenantRepository.countCoursesByTenant === 'function'
-        ? this.tenantRepository.countCoursesByTenant(tenantId)
-        : Promise.resolve(0),
-      typeof this.tenantRepository.countVideosByTenant === 'function'
-        ? this.tenantRepository.countVideosByTenant(tenantId)
-        : Promise.resolve(0),
-      this.tenantRepository.findDomainsByTenantLean(tenantId),
-    ]);
+    const [coursesCount, videosCount, videoStorageBytes, domains] =
+      await Promise.all([
+        typeof this.tenantRepository.countCoursesByTenant === 'function'
+          ? this.tenantRepository.countCoursesByTenant(tenantId)
+          : Promise.resolve(0),
+        typeof this.tenantRepository.countVideosByTenant === 'function'
+          ? this.tenantRepository.countVideosByTenant(tenantId)
+          : Promise.resolve(0),
+        typeof this.tenantRepository.sumVideoStorageBytesByTenant === 'function'
+          ? this.tenantRepository.sumVideoStorageBytesByTenant(tenantId)
+          : Promise.resolve(0),
+        this.tenantRepository.findDomainsByTenantLean(tenantId),
+      ]);
 
     const primaryDomain = domains.find((d) => d.is_primary) || domains[0];
     const primaryHost = primaryDomain
@@ -898,6 +902,7 @@ export class TenantService {
       usage: {
         coursesCount,
         videosCount,
+        videoStorageBytes,
       },
       routing: {
         hostingTarget: vercelForTenant ? 'vercel' : 'vps',
@@ -941,21 +946,26 @@ export class TenantService {
     const academies = await Promise.all(
       tenants.map(async (tenant): Promise<WorkspaceAcademyQuota> => {
         const tenantId = String(tenant._id);
-        const [coursesUsed, videosUsed, studentUsage] = await Promise.all([
-          this.tenantRepository.countCoursesByTenant(tenantId),
-          this.tenantRepository.countVideosByTenant(tenantId),
-          this.monthlyActiveStudentService?.getUsage(tenantId) ||
-            Promise.resolve({
-              used: 0,
-              quotaWarningLevel: 0 as const,
-              gracePeriodEndsAt: undefined as Date | undefined,
-            }),
-        ]);
-        const maxVideoSizeBytes = entitlements.maxVideoFileSizeBytes;
-        const maxVideoSizeLabel =
-          maxVideoSizeBytes >= 1024 * 1024 * 1024
-            ? `${maxVideoSizeBytes / (1024 * 1024 * 1024)} GB`
-            : `${Math.round(maxVideoSizeBytes / (1024 * 1024))} MB`;
+        const [coursesUsed, videosUsed, videoStorageUsedBytes, studentUsage] =
+          await Promise.all([
+            this.tenantRepository.countCoursesByTenant(tenantId),
+            this.tenantRepository.countVideosByTenant(tenantId),
+            typeof this.tenantRepository.sumVideoStorageBytesByTenant ===
+            'function'
+              ? this.tenantRepository.sumVideoStorageBytesByTenant(tenantId)
+              : Promise.resolve(0),
+            this.monthlyActiveStudentService?.getUsage(tenantId) ||
+              Promise.resolve({
+                used: 0,
+                quotaWarningLevel: 0 as const,
+                gracePeriodEndsAt: undefined as Date | undefined,
+              }),
+          ]);
+        const videoStorageMaxBytes = entitlements.maxVideoStorageBytes;
+        const videoStorageRemainingBytes =
+          videoStorageMaxBytes === null
+            ? null
+            : Math.max(0, videoStorageMaxBytes - videoStorageUsedBytes);
         return {
           tenantId,
           name: String(tenant.name),
@@ -963,9 +973,11 @@ export class TenantService {
           coursesUsed,
           coursesMax: entitlements.maxCoursesPerAcademy,
           videosUsed,
+          videoStorageUsedBytes,
+          videoStorageMaxBytes,
+          videoStorageRemainingBytes,
           videosMax: entitlements.maxHostedVideosPerAcademy,
-          maxVideoSizeBytes,
-          maxVideoSizeLabel,
+          maxVideoSizeBytes: entitlements.maxVideoFileSizeBytes,
           activeStudentsUsed: studentUsage.used,
           activeStudentsMax:
             entitlements.maxActiveStudentsPerMonth + extraStudentPacks * 1000,
@@ -1113,14 +1125,19 @@ export class TenantService {
         const studioUrl = isLocalRequest
           ? `${localBaseOrigin}/${tenant.slug}/studio`
           : `${platformAppUrl}/${tenant.slug}/studio`;
-        const [coursesCount, videosCount] = await Promise.all([
-          typeof this.tenantRepository.countCoursesByTenant === 'function'
-            ? this.tenantRepository.countCoursesByTenant(tid)
-            : Promise.resolve(0),
-          typeof this.tenantRepository.countVideosByTenant === 'function'
-            ? this.tenantRepository.countVideosByTenant(tid)
-            : Promise.resolve(0),
-        ]);
+        const [coursesCount, videosCount, videoStorageBytes] =
+          await Promise.all([
+            typeof this.tenantRepository.countCoursesByTenant === 'function'
+              ? this.tenantRepository.countCoursesByTenant(tid)
+              : Promise.resolve(0),
+            typeof this.tenantRepository.countVideosByTenant === 'function'
+              ? this.tenantRepository.countVideosByTenant(tid)
+              : Promise.resolve(0),
+            typeof this.tenantRepository.sumVideoStorageBytesByTenant ===
+            'function'
+              ? this.tenantRepository.sumVideoStorageBytesByTenant(tid)
+              : Promise.resolve(0),
+          ]);
 
         return {
           tenantId: tid,
@@ -1145,6 +1162,7 @@ export class TenantService {
           usage: {
             coursesCount,
             videosCount,
+            videoStorageBytes,
           },
         } satisfies WorkspaceSummary;
       }),

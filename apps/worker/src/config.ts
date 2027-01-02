@@ -1,6 +1,10 @@
 import fs from 'fs';
 import path from 'path';
 
+export type FfmpegPreset = 'ultrafast' | 'superfast' | 'veryfast' | 'faster';
+export type FfmpegScaleFlags = 'fast_bilinear' | 'bilinear' | 'bicubic' | 'lanczos';
+export type AbrLadderMode = 'compact' | 'full';
+
 export interface WorkerConfig {
   redisUrl: string;
   mongodbUri: string;
@@ -11,7 +15,13 @@ export interface WorkerConfig {
   awsBucketName: string;
   s3Endpoint?: string;
   concurrency: number;
+  uploadConcurrency: number;
   ffmpegThreads: number;
+  ffmpegPreset: FfmpegPreset;
+  ffmpegScaleFlags: FfmpegScaleFlags;
+  ffmpegCrf: number;
+  abrLadderMode: AbrLadderMode;
+  videoPassthroughEnabled: boolean;
   ffmpegBin: string;
   ffprobeBin: string;
   maxDurationSeconds: number;
@@ -79,6 +89,46 @@ export function loadWorkerConfig(): WorkerConfig {
   const storageProvider =
     rawStorage === 's3' || rawStorage === 'r2' ? rawStorage : 'local';
 
+  const rawPreset = (process.env.FFMPEG_PRESET || 'veryfast').trim().toLowerCase();
+  const ffmpegPreset: FfmpegPreset =
+    rawPreset === 'ultrafast' ||
+    rawPreset === 'superfast' ||
+    rawPreset === 'faster'
+      ? rawPreset
+      : 'veryfast';
+
+  const rawScaleFlags = (process.env.FFMPEG_SCALE_FLAGS || 'bilinear')
+    .trim()
+    .toLowerCase();
+  const ffmpegScaleFlags: FfmpegScaleFlags =
+    rawScaleFlags === 'fast_bilinear' ||
+    rawScaleFlags === 'bicubic' ||
+    rawScaleFlags === 'lanczos'
+      ? rawScaleFlags
+      : 'bilinear';
+
+  const rawLadderMode = (process.env.ABR_LADDER_MODE || 'compact')
+    .trim()
+    .toLowerCase();
+  const abrLadderMode: AbrLadderMode =
+    rawLadderMode === 'full' ? 'full' : 'compact';
+
+  const rawThreads = process.env.FFMPEG_THREADS;
+  const parsedThreads =
+    rawThreads !== undefined && rawThreads.trim() !== ''
+      ? Number(rawThreads)
+      : 0;
+  const rawCrf = Number(process.env.FFMPEG_CRF ?? 24);
+  const ffmpegCrf = Number.isFinite(rawCrf)
+    ? Math.max(18, Math.min(32, Math.round(rawCrf)))
+    : 24;
+
+  const rawPassthrough = process.env.VIDEO_PASSTHROUGH_ENABLED;
+  const videoPassthroughEnabled =
+    rawPassthrough === undefined || rawPassthrough.trim() === ''
+      ? true
+      : rawPassthrough.trim().toLowerCase() === 'true';
+
   return {
     redisUrl,
     mongodbUri,
@@ -91,7 +141,18 @@ export function loadWorkerConfig(): WorkerConfig {
     awsBucketName: (process.env.AWS_BUCKET_NAME || '').trim(),
     s3Endpoint: process.env.S3_ENDPOINT?.trim() || undefined,
     concurrency: Math.max(1, Number(process.env.WORKER_CONCURRENCY || 1)),
-    ffmpegThreads: Math.max(0, Number(process.env.FFMPEG_THREADS || 2)),
+    uploadConcurrency: Math.max(
+      1,
+      Math.min(32, Number(process.env.WORKER_UPLOAD_CONCURRENCY || 12)),
+    ),
+    ffmpegThreads: Number.isFinite(parsedThreads)
+      ? Math.max(0, Math.floor(parsedThreads))
+      : 0,
+    ffmpegPreset,
+    ffmpegScaleFlags,
+    ffmpegCrf,
+    abrLadderMode,
+    videoPassthroughEnabled,
     ffmpegBin: process.env.FFMPEG_BIN || 'ffmpeg',
     ffprobeBin: process.env.FFPROBE_BIN || 'ffprobe',
     maxDurationSeconds: Math.max(

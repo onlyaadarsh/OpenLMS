@@ -5,7 +5,12 @@ import type {
   PlanEntitlements,
 } from './plans';
 
-export { PLANS, ADDITIONAL_STUDENT_PACK } from './plans';
+export {
+  PLANS,
+  ADDITIONAL_STUDENT_PACK,
+  formatStorageBytes,
+  isTopPlanTier,
+} from './plans';
 export type { CanonicalTenantPlanId, PlanEntitlements, PlanFeatureFlags } from './plans';
 
 export enum TenantAccountType {
@@ -158,10 +163,11 @@ export const PlatformPlanDefinitionSchema = z.object({
   maxCoursesPerAcademy: z.number().int().min(1).nullable().optional(),
   maxCourses: z.number().int().min(1).nullable(),
   maxActiveStudentsPerMonth: z.number().int().min(1).optional(),
+  maxVideoStorageBytes: z.number().int().min(1024 * 1024).nullable().optional(),
   maxHostedVideosPerAcademy: z.number().int().min(1).nullable().optional(),
-  maxVideos: z.number().int().min(1).nullable(),
-  maxVideoFileSizeBytes: z.number().int().min(1024 * 1024).optional(),
-  maxVideoBytes: z.number().int().min(1024 * 1024),
+  maxVideos: z.number().int().min(1).nullable().optional(),
+  maxVideoFileSizeBytes: z.number().int().min(1024 * 1024).nullable().optional(),
+  maxVideoBytes: z.number().int().min(1024 * 1024).nullable().optional(),
   commissionPercent: z.literal(0).optional(),
   customDomains: z.boolean().default(false),
   edgeHosting: z.boolean().default(false),
@@ -228,9 +234,15 @@ export interface WorkspaceAcademyQuota {
   coursesUsed: number;
   coursesMax: number | null;
   videosUsed: number;
-  videosMax: number | null;
-  maxVideoSizeBytes: number;
-  maxVideoSizeLabel: string;
+  videoStorageUsedBytes: number;
+  videoStorageMaxBytes: number | null;
+  videoStorageRemainingBytes: number | null;
+  /** @deprecated Use `videoStorageMaxBytes` instead. */
+  videosMax?: number | null;
+  /** @deprecated Use `videoStorageMaxBytes` instead. */
+  maxVideoSizeBytes?: number | null;
+  /** @deprecated Use `formatStorageBytes(videoStorageMaxBytes)` instead. */
+  maxVideoSizeLabel?: string;
   activeStudentsUsed: number;
   activeStudentsMax: number;
   quotaWarningLevel: 0 | 80 | 100;
@@ -280,6 +292,7 @@ export interface TenantUsageSummary {
   usage: {
     coursesCount: number;
     videosCount: number;
+    videoStorageBytes: number;
   };
   routing: {
     hostingTarget: TenantEdgeHostingTarget;
@@ -304,6 +317,7 @@ export interface WorkspaceSummary {
   usage: {
     coursesCount: number;
     videosCount: number;
+    videoStorageBytes: number;
   };
 }
 

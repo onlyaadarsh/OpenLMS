@@ -44,6 +44,29 @@ export class TenantRepository {
     });
   }
 
+  /**
+   * Sums `source_size_bytes` for all non-deleted videos belonging to a tenant.
+   * Note: `aggregate()` bypasses `tenantScopePlugin`, so `tenant_id` is matched explicitly.
+   */
+  async sumVideoStorageBytesByTenant(tenantId: string): Promise<number> {
+    if (!this.videoModel || !Types.ObjectId.isValid(tenantId)) return 0;
+    const rows = await this.videoModel.aggregate<{ totalBytes: number }>([
+      {
+        $match: {
+          tenant_id: new Types.ObjectId(tenantId),
+          status: { $ne: VideoProcessingStatus.DELETED },
+        },
+      },
+      {
+        $group: {
+          _id: null,
+          totalBytes: { $sum: { $ifNull: ['$source_size_bytes', 0] } },
+        },
+      },
+    ]);
+    return Math.max(0, Number(rows?.[0]?.totalBytes || 0));
+  }
+
   async findBySlugLean(slug: string): Promise<Record<string, any> | null> {
     return this.tenantModel.findOne({ slug: slug.toLowerCase() }).lean();
   }

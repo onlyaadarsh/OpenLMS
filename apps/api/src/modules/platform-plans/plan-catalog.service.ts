@@ -98,69 +98,115 @@ export class PlanCatalogService implements OnModuleInit {
     const parsedJson = JSON.parse(rawText) as unknown;
     const validated = PlatformPlansConfigSchema.parse(parsedJson);
     const seen = new Set<string>();
-    const canonicalIds = new Set([
-      'free',
-      'demo',
-      'starter',
-      'pro',
-      'scale',
-      'platinum',
-      'enterprise',
-    ]);
-    const customPlans: PlanEntitlements[] = validated.plans
-      .filter((item) => !canonicalIds.has(normalizePlanKey(item.plan)))
-      .map((item, idx) => {
+    const planMap = new Map<string, PlanEntitlements>(
+      this.getBuiltInDefaultPlans().map((plan) => [plan.plan, plan]),
+    );
+
+    validated.plans.forEach((item, idx) => {
       const normalizedKey = normalizePlanKey(item.plan);
       if (seen.has(normalizedKey)) {
         throw new Error(`Duplicate plan key "${normalizedKey}" in ${filePath}`);
       }
       seen.add(normalizedKey);
-      return {
+
+      const base = planMap.get(normalizedKey);
+      const maxCourses = item.maxCoursesPerAcademy ?? item.maxCourses;
+      const maxVideos =
+        item.maxHostedVideosPerAcademy !== undefined
+          ? item.maxHostedVideosPerAcademy
+          : item.maxVideos !== undefined
+            ? item.maxVideos
+            : (base?.maxVideos ?? null);
+      const maxVideoBytes =
+        item.maxVideoFileSizeBytes !== undefined
+          ? item.maxVideoFileSizeBytes
+          : item.maxVideoBytes !== undefined
+            ? item.maxVideoBytes
+            : (base?.maxVideoBytes ?? null);
+      const maxVideoStorageBytes =
+        item.maxVideoStorageBytes !== undefined
+          ? item.maxVideoStorageBytes
+          : (base?.maxVideoStorageBytes ?? null);
+
+      const badgeText = item.badgeText ?? base?.badgeText;
+      const merged: PlanEntitlements = {
         plan: normalizedKey,
         label: item.label,
         tagline: item.tagline,
-        rank: item.rank ?? idx,
-        ...(item.badgeText ? { badgeText: item.badgeText } : {}),
+        rank: item.rank ?? base?.rank ?? idx,
+        ...(badgeText ? { badgeText } : {}),
         isDefault: Boolean(item.isDefault),
-        isPublic: item.isPublic ?? true,
-        isActive: item.isActive ?? true,
+        isPublic: item.isPublic ?? base?.isPublic ?? true,
+        isActive: item.isActive ?? base?.isActive ?? true,
         monthlyPriceInr: item.monthlyPriceInr,
         annualPriceInr:
-          item.annualPriceInr ?? Math.round(item.monthlyPriceInr * 10),
+          item.annualPriceInr ??
+          base?.annualPriceInr ??
+          Math.round(item.monthlyPriceInr * 10),
         monthlyPriceUsd: item.monthlyPriceUsd,
         maxAcademies: item.maxAcademies,
-        maxCourses: item.maxCoursesPerAcademy ?? item.maxCourses,
-        maxCoursesPerAcademy: item.maxCoursesPerAcademy ?? item.maxCourses,
-        maxActiveStudentsPerMonth: item.maxActiveStudentsPerMonth ?? 25,
-        maxVideos: item.maxHostedVideosPerAcademy ?? item.maxVideos,
-        maxHostedVideosPerAcademy:
-          item.maxHostedVideosPerAcademy ?? item.maxVideos,
-        maxVideoBytes: item.maxVideoFileSizeBytes ?? item.maxVideoBytes,
-        maxVideoFileSizeBytes:
-          item.maxVideoFileSizeBytes ?? item.maxVideoBytes,
+        maxCourses,
+        maxCoursesPerAcademy: maxCourses,
+        maxActiveStudentsPerMonth:
+          item.maxActiveStudentsPerMonth ??
+          base?.maxActiveStudentsPerMonth ??
+          25,
+        maxVideoStorageBytes,
+        maxVideos,
+        maxHostedVideosPerAcademy: maxVideos,
+        maxVideoBytes,
+        maxVideoFileSizeBytes: maxVideoBytes,
         commissionPercent: 0,
         customDomains: item.customDomains,
         edgeHosting: item.edgeHosting,
-        customAuthProviders: item.customAuthProviders ?? true,
+        customAuthProviders:
+          item.customAuthProviders ?? base?.customAuthProviders ?? true,
         paymentGateways:
           item.paymentGateways ??
+          base?.paymentGateways ??
           (normalizedKey !== 'free' && normalizedKey !== 'demo'),
         whiteLabelSmtp:
           item.whiteLabelSmtp ??
+          base?.whiteLabelSmtp ??
           (normalizedKey !== 'free' && normalizedKey !== 'demo'),
         hostingTarget: item.hostingTarget,
-        features: item.features,
-        featureFlags:
-          item.featureFlags ??
-          PLANS.free.featureFlags,
+        features:
+          item.features.length > 0 ? item.features : (base?.features ?? []),
+        featureFlags: item.featureFlags
+          ? { ...(base?.featureFlags ?? PLANS.free.featureFlags), ...item.featureFlags }
+          : (base?.featureFlags ?? PLANS.free.featureFlags),
       };
+      planMap.set(normalizedKey, merged);
     });
-    const plans = [...this.getBuiltInDefaultPlans(), ...customPlans];
+
+    const plans = Array.from(planMap.values()).sort(
+      (a, b) => Number(a.rank ?? 0) - Number(b.rank ?? 0),
+    );
 
     return { source: 'config_file', configPath: filePath, plans };
   }
 
   private toPlanEntitlements(doc: Record<string, any>): PlanEntitlements {
+    const normalizedKey = normalizePlanKey(String(doc.key || ''));
+    const hasStorageCapField = Object.prototype.hasOwnProperty.call(
+      doc,
+      'max_video_storage_bytes',
+    );
+    const maxVideoStorageBytes = hasStorageCapField
+      ? doc.max_video_storage_bytes === null ||
+        doc.max_video_storage_bytes === undefined
+        ? null
+        : Number(doc.max_video_storage_bytes)
+      : (PLAN_ENTITLEMENTS[normalizedKey]?.maxVideoStorageBytes ?? null);
+    const maxVideos =
+      doc.max_videos === null || doc.max_videos === undefined
+        ? null
+        : Number(doc.max_videos);
+    const maxVideoBytes =
+      doc.max_video_bytes === null || doc.max_video_bytes === undefined
+        ? null
+        : Number(doc.max_video_bytes);
+
     return {
       plan: String(doc.key),
       label: String(doc.label),
@@ -185,18 +231,11 @@ export class PlanCatalogService implements OnModuleInit {
           ? null
           : Number(doc.max_courses),
       maxActiveStudentsPerMonth: Number(doc.max_active_students_per_month ?? 25),
-      maxVideos:
-        doc.max_videos === null || doc.max_videos === undefined
-          ? null
-          : Number(doc.max_videos),
-      maxHostedVideosPerAcademy:
-        doc.max_videos === null || doc.max_videos === undefined
-          ? null
-          : Number(doc.max_videos),
-      maxVideoBytes: Number(doc.max_video_bytes ?? 100 * 1024 * 1024),
-      maxVideoFileSizeBytes: Number(
-        doc.max_video_bytes ?? 100 * 1024 * 1024,
-      ),
+      maxVideoStorageBytes,
+      maxVideos,
+      maxHostedVideosPerAcademy: maxVideos,
+      maxVideoBytes,
+      maxVideoFileSizeBytes: maxVideoBytes,
       commissionPercent: 0,
       customDomains: Boolean(doc.custom_domains),
       edgeHosting: Boolean(doc.edge_hosting),
@@ -245,6 +284,7 @@ export class PlanCatalogService implements OnModuleInit {
             max_academies: plan.maxAcademies,
             max_active_students_per_month: plan.maxActiveStudentsPerMonth,
             max_courses: plan.maxCourses,
+            max_video_storage_bytes: plan.maxVideoStorageBytes,
             max_videos: plan.maxVideos,
             max_video_bytes: plan.maxVideoBytes,
             custom_domains: plan.customDomains,
