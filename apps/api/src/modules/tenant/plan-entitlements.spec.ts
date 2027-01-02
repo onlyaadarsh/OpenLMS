@@ -63,13 +63,17 @@ describe('Plan entitlements & tiered routing', () => {
     expect(courseRepo.createCourse).not.toHaveBeenCalled();
   });
 
-  it('enforces 100 MB video size and 5 video count caps on DEMO plan in VideoService', async () => {
+  it('enforces 1 GB total video storage cap on DEMO/FREE plan in VideoService', async () => {
     const tenantId = new Types.ObjectId().toHexString();
     const userId = new Types.ObjectId().toHexString();
+    const MiB = 1024 * 1024;
+    let usedBytes = 0;
 
     const videoRepo: any = {
-      countByTenant: jest.fn(async () => 5),
-      create: jest.fn(),
+      sumStorageBytesByTenant: jest.fn(async () => usedBytes),
+      create: jest.fn(async (doc: any) => ({
+        toObject: () => doc,
+      })),
     };
     const tenantRepo: any = {
       findByIdLean: jest.fn(async () => ({
@@ -78,8 +82,12 @@ describe('Plan entitlements & tiered routing', () => {
       })),
     };
     const storageMock: any = {
-      initiateMultipartUpload: jest.fn(),
-      buildTenantKey: jest.fn(),
+      initiateMultipartUpload: jest.fn(async ({ key }: { key: string }) => ({
+        key,
+        uploadId: 'upl-1',
+        uploadMode: 's3_multipart',
+      })),
+      buildTenantKey: jest.fn((_t: string, prefix: string, name: string) => `${prefix}/${name}`),
     };
 
     const service = new VideoService(
@@ -93,25 +101,25 @@ describe('Plan entitlements & tiered routing', () => {
       tenantRepo,
     );
 
-    // > 100 MB fails immediately
-    await expect(
-      service.initiateUpload(tenantId, userId, {
-        title: 'Oversized Video',
-        fileName: 'lecture.mp4',
-        contentType: 'video/mp4',
-        sizeBytes: 120 * 1024 * 1024,
-      }),
-    ).rejects.toThrow(/100 MB/i);
+    // Single video > 100 MB is allowed as long as total storage stays within 1 GB
+    const allowed = await service.initiateUpload(tenantId, userId, {
+      title: 'Long Intro Video',
+      fileName: 'lecture.mp4',
+      contentType: 'video/mp4',
+      sizeBytes: 250 * MiB,
+    });
+    expect(allowed.video.sourceSizeBytes).toBe(250 * MiB);
 
-    // <= 100 MB still fails when 5 videos already exist
+    // Pushing past the 1 GB total cap fails with PLAN_LIMIT_REACHED
+    usedBytes = 900 * MiB;
     await expect(
       service.initiateUpload(tenantId, userId, {
-        title: 'Sixth Video',
-        fileName: 'lecture.mp4',
+        title: 'Overflow Video',
+        fileName: 'lecture-2.mp4',
         contentType: 'video/mp4',
-        sizeBytes: 50 * 1024 * 1024,
+        sizeBytes: 200 * MiB,
       }),
-    ).rejects.toThrow(/5\/5/i);
+    ).rejects.toThrow(/1 GB/i);
   });
 
   it('routes Starter custom domains to Cloudflare VPS and Pro/Platinum to Vercel + Cloudflare CNAME', async () => {
