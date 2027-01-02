@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import {
+  formatStorageBytes,
   PLAN_ENTITLEMENTS,
   TenantPlan,
   normalizePlanKey,
@@ -106,12 +107,8 @@ export function getPlanRank(
   return FALLBACK_PLAN_RANK[normalizeTenantPlan(plan)];
 }
 
-export function formatMaxMbOrGb(bytes: number): string {
-  const mb = Math.round(bytes / (1024 * 1024));
-  if (mb >= 1024) {
-    return `${(mb / 1024).toFixed(mb % 1024 === 0 ? 0 : 1)} GB`;
-  }
-  return `${mb} MB`;
+export function formatMaxMbOrGb(bytes: number | null | undefined): string {
+  return formatStorageBytes(bytes);
 }
 
 export function getUpgradeHighlights(
@@ -142,21 +139,20 @@ export function getUpgradeHighlights(
     );
   }
 
-  if (target.maxVideos === null && current.maxVideos !== null) {
-    deltas.push(`Unlimited hosted videos (up from ${current.maxVideos})`);
-  } else if (
-    target.maxVideos !== null &&
-    current.maxVideos !== null &&
-    target.maxVideos > current.maxVideos
+  if (
+    target.maxVideoStorageBytes === null &&
+    current.maxVideoStorageBytes !== null
   ) {
     deltas.push(
-      `Up to ${target.maxVideos} hosted videos (up from ${current.maxVideos})`,
+      `Unlimited video storage (up from ${formatStorageBytes(current.maxVideoStorageBytes)})`,
     );
-  }
-
-  if (target.maxVideoBytes > current.maxVideoBytes) {
+  } else if (
+    target.maxVideoStorageBytes !== null &&
+    current.maxVideoStorageBytes !== null &&
+    target.maxVideoStorageBytes > current.maxVideoStorageBytes
+  ) {
     deltas.push(
-      `Up to ${formatMaxMbOrGb(target.maxVideoBytes)} per video (up from ${formatMaxMbOrGb(current.maxVideoBytes)})`,
+      `${formatStorageBytes(target.maxVideoStorageBytes)} video storage (up from ${formatStorageBytes(current.maxVideoStorageBytes)})`,
     );
   }
 

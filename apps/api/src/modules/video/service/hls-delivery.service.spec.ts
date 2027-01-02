@@ -71,9 +71,10 @@ describe('HlsDeliveryService', () => {
       manifestText: [
         '#EXTM3U',
         '#EXT-X-VERSION:7',
-        '#EXT-X-STREAM-INF:BANDWIDTH=2800000,RESOLUTION=1280x720',
+        '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="audio_0",DEFAULT=YES,URI="audio/index.m3u8"',
+        '#EXT-X-STREAM-INF:BANDWIDTH=2800000,RESOLUTION=1280x720,AUDIO="audio"',
         'v0/index.m3u8',
-        '#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360',
+        '#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360,AUDIO="audio"',
         'v1/index.m3u8',
       ].join('\n'),
       videoId: 'vid-1',
@@ -81,10 +82,30 @@ describe('HlsDeliveryService', () => {
     });
 
     expect(rewrittenMaster).toContain(
+      'URI="/api/v1/videos/vid-1/hls/variant?path=audio%2Findex.m3u8&pt=tok-abc"',
+    );
+    expect(rewrittenMaster).toContain(
       '/api/v1/videos/vid-1/hls/variant?path=v0%2Findex.m3u8&pt=tok-abc',
     );
     expect(rewrittenMaster).toContain(
       '/api/v1/videos/vid-1/hls/variant?path=v1%2Findex.m3u8&pt=tok-abc',
+    );
+
+    const rewrittenAudioVariant = await service.rewriteVariantPlaylistText({
+      manifestText: [
+        '#EXTM3U',
+        '#EXT-X-VERSION:7',
+        '#EXT-X-TARGETDURATION:6',
+        '#EXT-X-MAP:URI="init.mp4"',
+        '#EXTINF:6.000,',
+        'seg_00000.m4s',
+        '#EXT-X-ENDLIST',
+      ].join('\n'),
+      hlsMasterKey: 'tenants/t1/videos/vid-1/hls/v1/master.m3u8',
+      variantRelativePath: 'audio/index.m3u8',
+    });
+    expect(rewrittenAudioVariant).toContain(
+      '#EXT-X-MAP:URI="https://cdn.example.com/signed/tenants%2Ft1%2Fvideos%2Fvid-1%2Fhls%2Fv1%2Faudio%2Finit.mp4"',
     );
 
     const rewrittenVariant = await service.rewriteVariantPlaylistText({

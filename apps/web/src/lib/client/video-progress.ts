@@ -155,6 +155,21 @@ export function useVideoProgressSync({
   const setVideosRef = useRef(setVideos);
   setVideosRef.current = setVideos;
 
+  const videosRef = useRef(videos);
+  videosRef.current = videos;
+
+  const mountedRef = useRef(true);
+  const refreshingIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    mountedRef.current = true;
+    const refreshingIds = refreshingIdsRef.current;
+    return () => {
+      mountedRef.current = false;
+      refreshingIds.clear();
+    };
+  }, []);
+
   useEffect(() => {
     if (!enabled || !activeIdsKey) return;
 
@@ -178,36 +193,58 @@ export function useVideoProgressSync({
       }
     };
 
-    const refreshReadyVideo = async (videoId: string) => {
+    const refreshReadyVideo = async (videoId: string, attempt = 0) => {
+      if (!mountedRef.current) return;
+      if (attempt === 0) {
+        if (refreshingIdsRef.current.has(videoId)) return;
+        refreshingIdsRef.current.add(videoId);
+      }
+
       try {
         const res = await fetch(
           `/api/v1/videos/${encodeURIComponent(videoId)}`,
           {
             credentials: 'include',
             headers,
+            cache: 'no-store',
           },
         );
-        if (!res.ok || cancelled) return;
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
         const fresh = (await res.json()) as VideoAssetSummary;
+        if (!mountedRef.current) return;
         setVideosRef.current((prev) =>
           prev.map((item) => (item.id === fresh.id ? fresh : item)),
         );
+        refreshingIdsRef.current.delete(videoId);
       } catch {
-        // ignore transient refresh failure; user retains terminal READY state
+        if (attempt < 1 && mountedRef.current) {
+          setTimeout(() => {
+            void refreshReadyVideo(videoId, attempt + 1);
+          }, 1500);
+          return;
+        }
+        refreshingIdsRef.current.delete(videoId);
       }
     };
 
     const applySnapshots = (
       payload: VideoTranscodeLiveProgress | VideoTranscodeLiveProgress[],
     ) => {
-      const readyToFetch: string[] = [];
-      setVideosRef.current((prev) => {
-        const { nextVideos, changed, newlyReadyIds } =
-          mergeVideoProgressSnapshot(prev, payload);
-        readyToFetch.push(...newlyReadyIds);
-        return changed ? nextVideos : prev;
-      });
-      for (const id of readyToFetch) {
+      const { nextVideos, changed, newlyReadyIds } = mergeVideoProgressSnapshot(
+        videosRef.current,
+        payload,
+      );
+      if (changed) {
+        videosRef.current = nextVideos;
+        setVideosRef.current((prev) => {
+          const merged = mergeVideoProgressSnapshot(prev, payload);
+          return merged.changed ? merged.nextVideos : prev;
+        });
+      }
+      // Run outside React's updater queue and keep alive across activeIdsKey teardown
+      for (const id of newlyReadyIds) {
         void refreshReadyVideo(id);
       }
     };

@@ -63,7 +63,13 @@ const baseConfig = {
   awsRegion: 'ap-mumbai-1',
   awsBucketName: 'openlms',
   concurrency: 1,
-  ffmpegThreads: 1,
+  uploadConcurrency: 12,
+  ffmpegThreads: 0,
+  ffmpegPreset: 'veryfast' as const,
+  ffmpegScaleFlags: 'bilinear' as const,
+  ffmpegCrf: 24,
+  abrLadderMode: 'compact' as const,
+  videoPassthroughEnabled: true,
   ffmpegBin: 'ffmpeg',
   ffprobeBin: 'ffprobe',
   maxDurationSeconds: 14400,
@@ -116,6 +122,7 @@ describe('createVideoTranscodeProcessor Redis live state', () => {
       uploadHlsDirectoryAtomically: vi.fn(async ({ remotePrefix }) => ({
         masterKey: `${remotePrefix}/master.m3u8`,
         dirByteSizes: new Map([['v0', 1024]]),
+        totalOutputBytes: 1024,
       })),
     };
 

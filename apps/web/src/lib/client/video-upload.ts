@@ -1,8 +1,130 @@
 import {
+  ALLOWED_VIDEO_MIME_TYPES,
+  formatStorageBytes,
   VideoProcessingStatus,
   type VideoAssetSummary,
   type VideoUploadInitiationResult,
 } from '@openlms/types';
+
+const ALLOWED_VIDEO_EXTENSIONS = new Set([
+  '.mp4',
+  '.mov',
+  '.webm',
+  '.mkv',
+  '.m4v',
+]);
+
+export function deriveVideoTitleFromFilename(fileName: string): string {
+  return (
+    fileName
+      .replace(/\.[^.]+$/, '')
+      .replace(/[_-]+/g, ' ')
+      .trim() || fileName
+  );
+}
+
+export function isSupportedVideoFile(
+  file: Pick<File, 'name' | 'type'>,
+): boolean {
+  const mime = String(file.type || '').trim().toLowerCase();
+  const extMatch = /\.[^.]+$/.exec(file.name);
+  const ext = extMatch ? extMatch[0].toLowerCase() : '';
+  const mimeOk = (ALLOWED_VIDEO_MIME_TYPES as readonly string[]).includes(mime);
+  const extOk = ALLOWED_VIDEO_EXTENSIONS.has(ext);
+  return mimeOk || ((!mime || mime === 'application/octet-stream') && extOk);
+}
+
+export function getFileFingerprint(
+  file: Pick<File, 'name' | 'size' | 'lastModified'>,
+): string {
+  return `${file.name}::${file.size}::${file.lastModified}`;
+}
+
+export interface PlannedVideoBatchItem {
+  file: File;
+  title: string;
+  fingerprint: string;
+  reason?: string;
+}
+
+export function planVideoUploadBatch(
+  files: File[],
+  options: {
+    enforced: boolean;
+    usedBytes: number;
+    reservedQueueBytes: number;
+    maxStorageBytes: number | null;
+    existingFingerprints?: Iterable<string>;
+    singleTitleOverride?: string;
+  },
+): {
+  accepted: PlannedVideoBatchItem[];
+  skipped: PlannedVideoBatchItem[];
+} {
+  const accepted: PlannedVideoBatchItem[] = [];
+  const skipped: PlannedVideoBatchItem[] = [];
+  const seen = new Set<string>(options.existingFingerprints || []);
+  let projectedReserved = Math.max(0, options.reservedQueueBytes);
+  const usedBytes = Math.max(0, options.usedBytes);
+  const singleTitle =
+    files.length === 1 ? (options.singleTitleOverride || '').trim() : '';
+
+  for (const file of files) {
+    const fingerprint = getFileFingerprint(file);
+    const title = singleTitle || deriveVideoTitleFromFilename(file.name);
+
+    if (!isSupportedVideoFile(file)) {
+      const extMatch = /\.([^.]+)$/.exec(file.name);
+      const formatLabel = extMatch
+        ? extMatch[1].toUpperCase()
+        : file.type || 'unknown format';
+      skipped.push({
+        file,
+        title,
+        fingerprint,
+        reason: `Unsupported format (${formatLabel}). Upload MP4, MOV, WebM, M4V, or MKV.`,
+      });
+      continue;
+    }
+
+    if (seen.has(fingerprint)) {
+      skipped.push({
+        file,
+        title,
+        fingerprint,
+        reason: 'Already in the upload queue.',
+      });
+      continue;
+    }
+
+    if (
+      options.enforced &&
+      options.maxStorageBytes !== null &&
+      usedBytes + projectedReserved + file.size > options.maxStorageBytes
+    ) {
+      const remaining = Math.max(
+        0,
+        options.maxStorageBytes - usedBytes - projectedReserved,
+      );
+      skipped.push({
+        file,
+        title,
+        fingerprint,
+        reason:
+          remaining === 0
+            ? `Storage full (file needs ${formatStorageBytes(file.size)}).`
+            : `Exceeds remaining storage (${formatStorageBytes(remaining)} left; file is ${formatStorageBytes(file.size)}).`,
+      });
+      continue;
+    }
+
+    seen.add(fingerprint);
+    projectedReserved += file.size;
+    accepted.push({ file, title, fingerprint });
+  }
+
+  return { accepted, skipped };
+}
 import {
   buildTenantClientHeaders,
   extractApiErrorMessage,
@@ -18,9 +140,20 @@ export interface MultipartUploadProgress {
 
 export function isWithinVideoSizeLimit(
   fileSizeBytes: number,
-  maxFileSizeBytes?: number,
+  maxFileSizeBytes?: number | null,
 ): boolean {
   return !maxFileSizeBytes || fileSizeBytes <= maxFileSizeBytes;
+}
+
+export function isWithinVideoStorageQuota(
+  fileSizeBytes: number,
+  usedBytes = 0,
+  maxStorageBytes?: number | null,
+): boolean {
+  if (maxStorageBytes === null || maxStorageBytes === undefined) {
+    return true;
+  }
+  return Math.max(0, usedBytes) + Math.max(0, fileSizeBytes) <= maxStorageBytes;
 }
 
 function uploadChunkWithXhr(params: {
@@ -116,6 +249,7 @@ export async function uploadVideoMultipart(params: {
   title?: string;
   tenantSlug?: string;
   abortSignal?: AbortSignal;
+  partConcurrency?: number;
   onProgress?: (progress: MultipartUploadProgress) => void;
 }): Promise<VideoAssetSummary> {
   const { file, tenantSlug, abortSignal, onProgress } = params;
@@ -125,9 +259,7 @@ export async function uploadVideoMultipart(params: {
   };
 
   const title =
-    (params.title || '').trim() ||
-    file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() ||
-    file.name;
+    (params.title || '').trim() || deriveVideoTitleFromFilename(file.name);
 
   const initRes = await fetch('/api/v1/videos/uploads/initiate', {
     method: 'POST',
@@ -198,7 +330,8 @@ export async function uploadVideoMultipart(params: {
     };
 
     let cursor = 0;
-    const concurrency = Math.min(3, totalParts);
+    const requestedConcurrency = Math.max(1, Math.floor(params.partConcurrency ?? 3));
+    const concurrency = Math.min(requestedConcurrency, totalParts);
     const worker = async () => {
       while (cursor < partNumbers.length) {
         const partNumber = partNumbers[cursor++];
@@ -279,11 +412,12 @@ export function formatDurationClock(seconds?: number): string {
 }
 
 export function formatByteSize(bytes?: number): string {
-  const n = Number(bytes || 0);
+  const n = Math.max(0, Number(bytes || 0));
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
   if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  if (n < 1024 ** 4) return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  return `${(n / 1024 ** 4).toFixed(2)} TB`;
 }
 
 export function isVideoProcessingActive(status?: VideoProcessingStatus): boolean {
@@ -304,14 +438,44 @@ export function getVideoStatusLabel(status?: VideoProcessingStatus): string {
     case VideoProcessingStatus.VALIDATING:
       return 'Inspecting';
     case VideoProcessingStatus.TRANSCODING:
-      return 'Transcoding';
+      return 'Processing';
     case VideoProcessingStatus.PACKAGING:
-      return 'Packaging HLS';
+      return 'Finishing';
     case VideoProcessingStatus.READY:
       return 'Ready (HLS)';
     case VideoProcessingStatus.FAILED:
       return 'Failed';
     default:
       return 'Processing';
+  }
+}
+
+export function formatVideoProcessingStage(
+  status?: VideoProcessingStatus,
+  rawStage?: string,
+): string {
+  const stage = (rawStage || '').trim();
+  const lower = stage.toLowerCase();
+
+  switch (status) {
+    case VideoProcessingStatus.PENDING_UPLOAD:
+      return 'Uploading source video';
+    case VideoProcessingStatus.QUEUED:
+      if (lower.includes('redis_url')) return 'Waiting for video processor';
+      if (lower.includes('re-queued')) return 'Re-queued for processing';
+      if (lower.includes('retrying')) return 'Retrying shortly...';
+      return 'Waiting to process';
+    case VideoProcessingStatus.VALIDATING:
+      return 'Checking video details';
+    case VideoProcessingStatus.TRANSCODING:
+      return 'Optimizing video for streaming';
+    case VideoProcessingStatus.PACKAGING:
+      return 'Creating thumbnail & finishing up';
+    case VideoProcessingStatus.READY:
+      return 'Ready to stream';
+    case VideoProcessingStatus.FAILED:
+      return 'Processing failed';
+    default:
+      return stage.replace(/\s*\(\d+%\)\s*$/, '').trim() || 'Processing...';
   }
 }

@@ -23,12 +23,13 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { TenantPlan, TenantRole } from '@openlms/types';
+import { isTopPlanTier, TenantRole } from '@openlms/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { UserAvatar } from '@/components/ui/user-avatar';
 import { ThemeModeToggle } from '@/components/tenant/SiteChrome';
 import { StudioPageSkeleton } from '@/components/studio/StudioPageSkeleton';
+import { VideoUploadQueueProvider } from '@/components/studio/videos/VideoUploadQueueProvider';
 import { useTenantContext, useTenantCopy } from '@/components/tenant/TenantContext';
 import { logoutSession } from '@/lib/client/auth-session';
 import { withBasePath } from '@/lib/client/tenant-client';
@@ -57,7 +58,12 @@ export function StudioShell({ children }: { children: React.ReactNode }) {
     usageSummary,
     enforced: saasPlansEnabled,
     customDomainsEnabled,
+    videoStorageUsedBytes,
+    videoStorageMaxBytes,
+    videoStorageRemainingBytes,
+    videoStorageLimitReached,
     planLabel,
+    refreshUsage,
   } = useTenantUsage(tenant.slug);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [workspaceUrl, setWorkspaceUrl] = useState('/workspace');
@@ -214,12 +220,7 @@ export function StudioShell({ children }: { children: React.ReactNode }) {
             </div>
           </Link>
           {saasPlansEnabled &&
-          usageSummary?.plan !== TenantPlan.PLATINUM &&
-          !(
-            usageSummary?.entitlements?.maxCourses === null &&
-            usageSummary?.entitlements?.maxVideos === null &&
-            usageSummary?.entitlements?.edgeHosting
-          ) ? (
+          !isTopPlanTier(usageSummary?.plan, usageSummary?.entitlements) ? (
             <a
               href={getSaasPricingUrl()}
               target="_blank"
@@ -495,7 +496,20 @@ export function StudioShell({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <div className="flex min-h-screen bg-muted/20 text-foreground">
+    <VideoUploadQueueProvider
+      tenantSlug={tenant.slug}
+      basePath={basePath}
+      videoUsage={{
+        enforced: saasPlansEnabled,
+        videoStorageUsedBytes,
+        videoStorageMaxBytes,
+        videoStorageRemainingBytes,
+        videoStorageLimitReached,
+        planLabel,
+        refreshUsage,
+      }}
+    >
+      <div className="flex min-h-screen bg-muted/20 text-foreground">
       {/* Desktop persistent left sidebar */}
       <aside className="hidden w-64 shrink-0 border-r border-border bg-card lg:sticky lg:top-0 lg:block lg:h-screen lg:overflow-hidden">
         {sidebarContent}
@@ -563,5 +577,6 @@ export function StudioShell({ children }: { children: React.ReactNode }) {
         </main>
       </div>
     </div>
+    </VideoUploadQueueProvider>
   );
 }

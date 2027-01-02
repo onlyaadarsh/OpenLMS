@@ -22,6 +22,8 @@ import {
   Users,
 } from 'lucide-react';
 import {
+  formatStorageBytes,
+  isTopPlanTier,
   PLAN_ENTITLEMENTS,
   TenantPlan,
   TenantStatus,
@@ -57,14 +59,6 @@ interface MeActor {
   email?: string;
   firstName?: string;
   lastName?: string;
-}
-
-function formatUploadCap(bytes: number): string {
-  const mb = Math.round(bytes / (1024 * 1024));
-  if (mb >= 1024) {
-    return `${(mb / 1024).toFixed(mb % 1024 === 0 ? 0 : 1)} GB`;
-  }
-  return `${mb} MB`;
 }
 
 function computeProgress(used: number, max: number | null): number {
@@ -222,12 +216,7 @@ function WorkspaceConsoleContent() {
   const canonicalPlan = normalizePlanKey(entitledPlan);
   const accountEntitlements =
     serverEntitlements || PLAN_ENTITLEMENTS[TenantPlan.DEMO];
-  const isTopPlan = Boolean(
-    canonicalPlan === TenantPlan.SCALE ||
-    (accountEntitlements.maxCourses === null &&
-      accountEntitlements.maxVideos === null &&
-      accountEntitlements.edgeHosting),
-  );
+  const isTopPlan = isTopPlanTier(canonicalPlan, accountEntitlements);
   const activeWorkspacesCount = workspaces.filter(
     (w) => w.status !== TenantStatus.SUSPENDED,
   ).length;
@@ -376,10 +365,10 @@ function WorkspaceConsoleContent() {
                     {accountEntitlements.maxCourses === null
                       ? 'Unlimited courses'
                       : `${accountEntitlements.maxCourses} ${accountEntitlements.maxCourses === 1 ? 'course' : 'courses'}`}{' '}
-                    · {accountEntitlements.maxVideos ?? 'Unlimited'}{' '}
-                    {accountEntitlements.maxVideos === 1
-                      ? 'video'
-                      : 'videos'}
+                    ·{' '}
+                    {accountEntitlements.maxVideoStorageBytes === null
+                      ? 'Unlimited video storage'
+                      : `${formatStorageBytes(accountEntitlements.maxVideoStorageBytes)} storage`}
                     /academy
                   </p>
                 </div>
@@ -583,9 +572,11 @@ function WorkspaceConsoleContent() {
                   ws.usage.coursesCount,
                   ws.entitlements.maxCourses,
                 );
-                const videoPct = computeProgress(
-                  ws.usage.videosCount,
-                  ws.entitlements.maxVideos,
+                const videoStorageUsed = ws.usage.videoStorageBytes ?? 0;
+                const videoStorageMax = ws.entitlements.maxVideoStorageBytes;
+                const videoStoragePct = computeProgress(
+                  videoStorageUsed,
+                  videoStorageMax,
                 );
                 const studentQuota = quotasByTenant.get(ws.tenantId);
                 const monogram = ws.name.trim().charAt(0).toUpperCase() || 'A';
@@ -684,44 +675,49 @@ function WorkspaceConsoleContent() {
                           )}
                         </div>
 
-                        {/* Videos */}
+                        {/* Video Storage */}
                         <div className="space-y-1.5 border-t border-border/60 pt-3">
                           <div className="flex items-center justify-between gap-3 text-xs">
                             <span className="inline-flex min-w-0 items-center gap-2 font-medium text-muted-foreground">
                               <Film className="h-3.5 w-3.5 shrink-0 text-primary" />
-                              <span className="truncate">Videos</span>
-                              {saasPlansEnabled ? (
-                                <span className="shrink-0 rounded-md bg-background px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground ring-1 ring-border">
-                                  {formatUploadCap(ws.entitlements.maxVideoBytes)} max
-                                </span>
-                              ) : null}
+                              <span className="truncate">Video Storage</span>
+                              <span className="shrink-0 rounded-md bg-background px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground ring-1 ring-border">
+                                {ws.usage.videosCount}{' '}
+                                {ws.usage.videosCount === 1 ? 'video' : 'videos'}
+                              </span>
                             </span>
                             <span className="shrink-0 whitespace-nowrap font-semibold tabular-nums text-foreground">
                               {saasPlansEnabled ? (
                                 <>
-                                  {ws.usage.videosCount}
+                                  {formatStorageBytes(videoStorageUsed)}
                                   <span className="font-normal text-muted-foreground">
                                     {' '}
-                                    / {ws.entitlements.maxVideos ?? '∞'}
+                                    /{' '}
+                                    {videoStorageMax === null
+                                      ? '∞'
+                                      : formatStorageBytes(videoStorageMax)}
                                   </span>
                                 </>
                               ) : (
-                                ws.usage.videosCount
+                                formatStorageBytes(videoStorageUsed)
                               )}
                             </span>
                           </div>
 
                           {saasPlansEnabled ? (
-                            ws.entitlements.maxVideos !== null ? (
-                              <Progress value={videoPct} className="h-1.5" />
+                            videoStorageMax !== null ? (
+                              <Progress
+                                value={videoStoragePct}
+                                className="h-1.5"
+                              />
                             ) : (
                               <p className="text-[11px] text-muted-foreground">
-                                Unlimited library
+                                Unlimited video storage
                               </p>
                             )
                           ) : (
                             <p className="text-[11px] text-muted-foreground">
-                              Uploaded video assets
+                              Hosted video storage used
                             </p>
                           )}
                         </div>

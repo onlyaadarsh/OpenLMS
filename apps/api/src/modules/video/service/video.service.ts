@@ -4,7 +4,10 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
   Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -16,8 +19,10 @@ import {
   buildVideoProgressCacheKey,
   buildVideoProgressChannel,
   CompleteVideoUploadInput,
+  formatStorageBytes,
   getPlanEntitlements,
   InitiateVideoUploadInput,
+  PlanEntitlements,
   PLANS,
   RequestVideoPartUrlsInput,
   UpdateVideoAssetInput,
@@ -32,6 +37,7 @@ import { StorageAdapter } from 'src/modules/common/service/Storage/interface/Sto
 import { CourseRepository } from 'src/modules/course/repository/course.repository';
 import { PlanCatalogService } from 'src/modules/platform-plans/plan-catalog.service';
 import { TenantRepository } from 'src/modules/tenant/repository/tenant.repository';
+import { TenantService } from 'src/modules/tenant/tenant.service';
 import { VideoRepository } from '../repository/video.repository';
 import { HlsDeliveryService } from './hls-delivery.service';
 import { VideoQueueService } from './video-queue.service';
@@ -44,16 +50,16 @@ const ALLOWED_VIDEO_EXTENSIONS = new Set([
   '.m4v',
 ]);
 
-function formatVideoSize(bytes: number): string {
-  const gb = bytes / 1024 ** 3;
-  if (gb >= 1 && Number.isInteger(gb)) return `${gb} GB`;
-  return `${Math.round(bytes / 1024 ** 2)} MB`;
-}
-
 @Injectable()
-export class VideoService {
+export class VideoService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(VideoService.name);
   private readonly maxUploadBytes: number;
   private readonly partSizeBytes: number;
+  private readonly staleUploadMaxAgeHours: number;
+  private readonly staleUploadSweepIntervalMs: number;
+  private sweepTimer: NodeJS.Timeout | null = null;
+  private isSweeping = false;
+  private readonly initiateLocks = new Map<string, Promise<unknown>>();
 
   constructor(
     private readonly configService: ConfigService,
@@ -65,6 +71,7 @@ export class VideoService {
     @Optional() private readonly cacheService?: CacheService,
     @Optional() private readonly tenantRepository?: TenantRepository,
     @Optional() private readonly planCatalogService?: PlanCatalogService,
+    @Optional() private readonly tenantService?: TenantService,
   ) {
     this.maxUploadBytes = Number(
       this.configService.get<number>('VIDEO_MAX_UPLOAD_BYTES') ||
@@ -74,6 +81,204 @@ export class VideoService {
       this.configService.get<number>('VIDEO_PART_SIZE_BYTES') ||
         8 * 1024 * 1024,
     );
+    this.staleUploadMaxAgeHours = Math.max(
+      1,
+      Number(
+        this.configService.get<number>('VIDEO_STALE_UPLOAD_MAX_AGE_HOURS') ||
+          24,
+      ),
+    );
+    this.staleUploadSweepIntervalMs = Math.max(
+      60_000,
+      Number(
+        this.configService.get<number>(
+          'VIDEO_STALE_UPLOAD_SWEEP_INTERVAL_MS',
+        ) || 3_600_000,
+      ),
+    );
+  }
+
+  onModuleInit(): void {
+    const rawEnabled =
+      this.configService.get<string>('VIDEO_STALE_UPLOAD_SWEEP_ENABLED') ??
+      process.env.VIDEO_STALE_UPLOAD_SWEEP_ENABLED;
+    const enabled =
+      rawEnabled !== undefined && rawEnabled !== ''
+        ? String(rawEnabled).toLowerCase() === 'true'
+        : process.env.NODE_ENV !== 'test';
+
+    if (!enabled) {
+      return;
+    }
+
+    this.sweepTimer = setInterval(() => {
+      void this.runScheduledStaleSweep();
+    }, this.staleUploadSweepIntervalMs);
+    this.sweepTimer.unref?.();
+  }
+
+  onModuleDestroy(): void {
+    if (this.sweepTimer) {
+      clearInterval(this.sweepTimer);
+      this.sweepTimer = null;
+    }
+  }
+
+  private async runScheduledStaleSweep(): Promise<void> {
+    if (this.isSweeping) return;
+    this.isSweeping = true;
+    try {
+      const cleaned = await this.sweepStalePendingUploads(
+        this.staleUploadMaxAgeHours,
+      );
+      if (cleaned > 0) {
+        this.logger.log(
+          `Cleaned up ${cleaned} stale pending video upload session(s) older than ${this.staleUploadMaxAgeHours}h`,
+        );
+      }
+    } catch (error) {
+      this.logger.warn(
+        `Stale pending video upload cleanup failed: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    } finally {
+      this.isSweeping = false;
+    }
+  }
+
+  private isSaasPlansEnabled(): boolean {
+    const rawFlag =
+      this.configService.get<string>('SAAS_PLANS_ENABLED') ??
+      process.env.SAAS_PLANS_ENABLED;
+    return rawFlag !== undefined && rawFlag !== ''
+      ? String(rawFlag).toLowerCase() === 'true'
+      : process.env.NODE_ENV === 'test';
+  }
+
+  private async resolveTenantEntitlements(
+    tenantId: string,
+  ): Promise<PlanEntitlements> {
+    const tenant = await this.tenantRepository?.findByIdLean(tenantId);
+    const effectivePlanKey =
+      tenant &&
+      this.tenantService &&
+      typeof this.tenantService.resolveEffectiveTenantPlan === 'function'
+        ? await this.tenantService.resolveEffectiveTenantPlan(tenant)
+        : tenant?.plan;
+    return this.planCatalogService
+      ? this.planCatalogService.getPlanEntitlements(effectivePlanKey)
+      : getPlanEntitlements(effectivePlanKey);
+  }
+
+  private async assertWithinVideoStorageQuota(
+    tenantId: string,
+    requestedBytes: number,
+    excludeVideoId?: string,
+  ): Promise<void> {
+    if (!this.isSaasPlansEnabled() || !this.tenantRepository) {
+      return;
+    }
+
+    const entitlements = await this.resolveTenantEntitlements(tenantId);
+    const maxStorageBytes = entitlements.maxVideoStorageBytes;
+    if (maxStorageBytes === null || maxStorageBytes === undefined) {
+      return;
+    }
+
+    const usedBytes =
+      typeof this.videoRepository.sumStorageBytesByTenant === 'function'
+        ? await this.videoRepository.sumStorageBytesByTenant(
+            tenantId,
+            excludeVideoId,
+          )
+        : 0;
+
+    if (usedBytes + requestedBytes <= maxStorageBytes) {
+      return;
+    }
+
+    const candidatePlans = this.planCatalogService
+      ? await this.planCatalogService.listPublicPlans().catch(() =>
+          Object.values(PLANS),
+        )
+      : Object.values(PLANS);
+
+    const nextPlan = candidatePlans
+      .filter(
+        (plan) =>
+          plan.rank > entitlements.rank &&
+          (plan.maxVideoStorageBytes === null ||
+            plan.maxVideoStorageBytes > maxStorageBytes),
+      )
+      .sort((a, b) => a.rank - b.rank)[0];
+
+    const upgradeMessage = nextPlan
+      ? ` or upgrade to ${nextPlan.label} for ${
+          nextPlan.maxVideoStorageBytes === null
+            ? 'unlimited video storage'
+            : `${formatStorageBytes(nextPlan.maxVideoStorageBytes)} video storage`
+        }`
+      : '';
+
+    const remainingBytes = Math.max(0, maxStorageBytes - usedBytes);
+    const isOverQuota = usedBytes >= maxStorageBytes;
+    const detail = isOverQuota
+      ? `${formatStorageBytes(usedBytes)} used of ${formatStorageBytes(maxStorageBytes)}`
+      : `${formatStorageBytes(usedBytes)} used of ${formatStorageBytes(maxStorageBytes)}; this file needs ${formatStorageBytes(requestedBytes)} (${formatStorageBytes(remainingBytes)} remaining)`;
+
+    throw new ForbiddenException({
+      message: `Not enough video storage on your ${entitlements.label} plan (${detail}). Delete unused videos, use an unlisted YouTube link${upgradeMessage}.`,
+      code: 'PLAN_LIMIT_REACHED',
+      limitType: 'video_storage',
+      plan: entitlements.plan,
+      usedBytes,
+      requestedBytes,
+      remainingBytes,
+      maxAllowedBytes: maxStorageBytes,
+    });
+  }
+
+  private withTenantInitiateLock<T>(
+    tenantId: string,
+    fn: () => Promise<T>,
+  ): Promise<T> {
+    const previous = this.initiateLocks.get(tenantId) || Promise.resolve();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const queued = previous.then(
+      () => gate,
+      () => gate,
+    );
+    this.initiateLocks.set(tenantId, queued);
+
+    return previous
+      .catch(() => undefined)
+      .then(fn)
+      .finally(() => {
+        release();
+        if (this.initiateLocks.get(tenantId) === queued) {
+          this.initiateLocks.delete(tenantId);
+        }
+      });
+  }
+
+  private async cleanupUploadedVideoObject(
+    tenantId: string,
+    videoId: string,
+    sourceKey: string,
+  ): Promise<void> {
+    if (this.storage.deletePrefix) {
+      await this.storage
+        .deletePrefix(`tenants/${tenantId}/videos/${videoId}`)
+        .catch(() => {});
+    } else {
+      await this.storage.deleteFile(sourceKey).catch(() => {});
+    }
+    await this.cacheService?.del(buildVideoProgressCacheKey(tenantId, videoId));
+    await this.videoRepository.deleteById(tenantId, videoId);
   }
 
   private assertSupportedVideoFile(
@@ -198,104 +403,57 @@ export class VideoService {
       input.sizeBytes,
     );
 
-    const rawFlag =
-      this.configService.get<string>('SAAS_PLANS_ENABLED') ??
-      process.env.SAAS_PLANS_ENABLED;
-    const saasPlansEnabled =
-      rawFlag !== undefined && rawFlag !== ''
-        ? String(rawFlag).toLowerCase() === 'true'
-        : process.env.NODE_ENV === 'test';
+    return this.withTenantInitiateLock(tenantId, async () => {
+      await this.assertWithinVideoStorageQuota(tenantId, input.sizeBytes);
 
-    if (saasPlansEnabled && this.tenantRepository) {
-      const tenant = await this.tenantRepository.findByIdLean(tenantId);
-      const entitlements = this.planCatalogService
-        ? await this.planCatalogService.getPlanEntitlements(tenant?.plan)
-        : getPlanEntitlements(tenant?.plan);
-      if (input.sizeBytes > entitlements.maxVideoFileSizeBytes) {
-        const nextPlan = Object.values(PLANS)
-          .filter(
-            (plan) =>
-              plan.rank > entitlements.rank &&
-              plan.maxVideoFileSizeBytes >
-                entitlements.maxVideoFileSizeBytes,
-          )
-          .sort((a, b) => a.rank - b.rank)[0];
-        const upgradeMessage = nextPlan
-          ? ` or upgrade to ${nextPlan.label} for up to ${formatVideoSize(nextPlan.maxVideoFileSizeBytes)} per video`
-          : '';
-        throw new ForbiddenException({
-          message: `Your ${entitlements.label} plan allows videos up to ${formatVideoSize(entitlements.maxVideoFileSizeBytes)} each. Please compress this video, use an unlisted YouTube link${upgradeMessage}.`,
-          code: 'PLAN_LIMIT_REACHED',
-          limitType: 'video_size',
-          plan: entitlements.plan,
-          maxAllowedBytes: entitlements.maxVideoFileSizeBytes,
-        });
+      if (!this.storage.initiateMultipartUpload) {
+        throw new BadRequestException(
+          'Configured storage adapter does not support multipart video upload',
+        );
       }
-      if (
-        entitlements.maxHostedVideosPerAcademy !== null &&
-        typeof this.videoRepository.countByTenant === 'function'
-      ) {
-        const currentVideos = await this.videoRepository.countByTenant(tenantId);
-        if (currentVideos >= entitlements.maxHostedVideosPerAcademy) {
-          throw new ForbiddenException({
-            message: `Hosted video limit reached (${currentVideos}/${entitlements.maxHostedVideosPerAcademy}) on your ${entitlements.label} plan. Upgrade your plan to upload more videos.`,
-            code: 'PLAN_LIMIT_REACHED',
-            limitType: 'videos',
-            plan: entitlements.plan,
-            currentCount: currentVideos,
-            maxAllowed: entitlements.maxHostedVideosPerAcademy,
-          });
-        }
-      }
-    }
 
-    if (!this.storage.initiateMultipartUpload) {
-      throw new BadRequestException(
-        'Configured storage adapter does not support multipart video upload',
+      const videoId = new Types.ObjectId();
+      const sourceKey = this.storage.buildTenantKey(
+        tenantId,
+        `videos/${videoId.toHexString()}/source`,
+        input.fileName,
       );
-    }
 
-    const videoId = new Types.ObjectId();
-    const sourceKey = this.storage.buildTenantKey(
-      tenantId,
-      `videos/${videoId.toHexString()}/source`,
-      input.fileName,
-    );
+      const initiated = await this.storage.initiateMultipartUpload({
+        key: sourceKey,
+        contentType: input.contentType,
+      });
 
-    const initiated = await this.storage.initiateMultipartUpload({
-      key: sourceKey,
-      contentType: input.contentType,
+      const created = await this.videoRepository.create({
+        _id: videoId,
+        tenant_id: new Types.ObjectId(tenantId),
+        title: input.title,
+        original_file_name: input.fileName,
+        mime_type: input.contentType,
+        source_key: initiated.key,
+        source_size_bytes: input.sizeBytes,
+        upload_id: initiated.uploadId,
+        upload_mode: initiated.uploadMode,
+        status: VideoProcessingStatus.PENDING_UPLOAD,
+        progress_percent: 0,
+        processing_stage: 'Awaiting video upload chunks',
+        processing_version: 1,
+        created_by: new Types.ObjectId(userId),
+      });
+
+      const totalParts = Math.max(
+        1,
+        Math.ceil(input.sizeBytes / this.partSizeBytes),
+      );
+
+      return {
+        video: await this.toSummary(tenantId, created.toObject()),
+        uploadMode: initiated.uploadMode,
+        uploadId: initiated.uploadId,
+        partSizeBytes: this.partSizeBytes,
+        totalParts,
+      };
     });
-
-    const created = await this.videoRepository.create({
-      _id: videoId,
-      tenant_id: new Types.ObjectId(tenantId),
-      title: input.title,
-      original_file_name: input.fileName,
-      mime_type: input.contentType,
-      source_key: initiated.key,
-      source_size_bytes: input.sizeBytes,
-      upload_id: initiated.uploadId,
-      upload_mode: initiated.uploadMode,
-      status: VideoProcessingStatus.PENDING_UPLOAD,
-      progress_percent: 0,
-      processing_stage: 'Awaiting video upload chunks',
-      processing_version: 1,
-      created_by: new Types.ObjectId(userId),
-    });
-
-    const totalParts = Math.max(
-      1,
-      Math.ceil(input.sizeBytes / this.partSizeBytes),
-    );
-
-    return {
-      video: await this.toSummary(tenantId, created.toObject()),
-      uploadMode: initiated.uploadMode,
-      uploadId: initiated.uploadId,
-      partSizeBytes: this.partSizeBytes,
-      totalParts,
-    };
   }
 
   async getUploadPartUrls(
@@ -365,7 +523,45 @@ export class VideoService {
       parts: input.parts,
     });
 
+    if (completed.sizeBytes > this.maxUploadBytes) {
+      await this.cleanupUploadedVideoObject(
+        tenantId,
+        videoId,
+        completed.key || video.source_key,
+      );
+      throw new BadRequestException(
+        `Video size exceeds the maximum upload limit (${formatStorageBytes(this.maxUploadBytes)}).`,
+      );
+    }
+
+    try {
+      await this.assertWithinVideoStorageQuota(
+        tenantId,
+        completed.sizeBytes,
+        videoId,
+      );
+    } catch (error) {
+      await this.cleanupUploadedVideoObject(
+        tenantId,
+        videoId,
+        completed.key || video.source_key,
+      );
+      throw error;
+    }
+
     const version = Number(video.processing_version || 1);
+    await this.cacheService?.del(buildVideoProgressCacheKey(tenantId, videoId));
+
+    // Persist QUEUED before enqueueing so a fast worker cannot be overwritten back to QUEUED
+    let updated = await this.videoRepository.updateById(tenantId, videoId, {
+      source_size_bytes: completed.sizeBytes,
+      status: VideoProcessingStatus.QUEUED,
+      progress_percent: 2,
+      processing_stage: 'Queued for adaptive HLS transcoding',
+      upload_id: undefined,
+      error_message: undefined,
+    });
+
     const { queued, jobId } = await this.videoQueue.enqueueTranscode({
       videoId,
       tenantId,
@@ -373,19 +569,21 @@ export class VideoService {
       version,
     });
 
-    await this.cacheService?.del(buildVideoProgressCacheKey(tenantId, videoId));
-
-    const updated = await this.videoRepository.updateById(tenantId, videoId, {
-      source_size_bytes: completed.sizeBytes,
-      status: VideoProcessingStatus.QUEUED,
-      progress_percent: 2,
-      processing_stage: queued
-        ? 'Queued for adaptive HLS transcoding'
-        : 'Uploaded — waiting for REDIS_URL worker queue configuration',
-      processing_job_id: jobId,
-      upload_id: undefined,
-      error_message: undefined,
-    });
+    if (queued) {
+      await this.videoRepository.updateById(tenantId, videoId, {
+        processing_job_id: jobId,
+      });
+      if (updated) {
+        updated.processing_job_id = jobId;
+      }
+    } else {
+      updated =
+        (await this.videoRepository.updateById(tenantId, videoId, {
+          processing_stage:
+            'Uploaded — waiting for REDIS_URL worker queue configuration',
+          processing_job_id: jobId,
+        })) || updated;
+    }
 
     return this.toSummary(tenantId, updated!.toObject(), actorId);
   }

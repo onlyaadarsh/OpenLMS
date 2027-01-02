@@ -13,6 +13,7 @@ import type { WorkerConfig } from '../config';
 import { WorkerVideoAssetModel } from '../db/video-asset.model';
 import {
   buildFfmpegHlsArgs,
+  computeStoryboardSpec,
   getDisplayDimensions,
   selectAbrLadder,
 } from '../ffmpeg/abr-ladder';
@@ -209,7 +210,12 @@ export function createVideoTranscodeProcessor(
     };
 
     try {
+      const startedAt = Date.now();
       await fs.ensureDir(hlsOutputDir);
+
+      console.log(
+        `[worker] Started job ${job.id} (video=${videoId}, v${version}, source=${sourceKey})`,
+      );
 
       await reportLiveProgress({
         status: VideoProcessingStatus.VALIDATING,
@@ -218,15 +224,38 @@ export function createVideoTranscodeProcessor(
         errorMessage: undefined,
       });
 
+      const downloadStart = Date.now();
       await storage.downloadToFile(sourceKey, inputPath);
+      const downloadMs = Date.now() - downloadStart;
+      const inputSizeBytes = (await fs.stat(inputPath).catch(() => ({ size: 0 }))).size;
 
+      const probeStart = Date.now();
       const probe = await probeMediaFile({
         inputPath,
         ffprobeBin: config.ffprobeBin,
         maxDurationSeconds: config.maxDurationSeconds,
       });
+      const probeMs = Date.now() - probeStart;
       const displayDims = getDisplayDimensions(probe);
-      const ladder = selectAbrLadder(probe);
+      const ladder = selectAbrLadder(probe, config.abrLadderMode);
+      const storyboardSpec = computeStoryboardSpec(probe.durationSeconds);
+
+      const { args, videoMode, audioMode, renditionsMeta } = buildFfmpegHlsArgs({
+        inputPath,
+        outputDir: hlsOutputDir,
+        probe,
+        ladder,
+        threads: config.ffmpegThreads,
+        hlsSegmentDurationSeconds: config.hlsSegmentDurationSeconds,
+        preset: config.ffmpegPreset,
+        scaleFlags: config.ffmpegScaleFlags,
+        crf: config.ffmpegCrf,
+        allowVideoPassthrough: config.videoPassthroughEnabled,
+      });
+
+      console.log(
+        `[worker] Transcoding video=${videoId} v${version} (${displayDims.width}x${displayDims.height}, ${Math.round(probe.durationSeconds)}s, ${(inputSizeBytes / (1024 * 1024)).toFixed(1)} MB) -> ${ladder.map((r) => r.name).join('/')} (video=${videoMode}, audio=${audioMode}, preset=${config.ffmpegPreset}, threads=${config.ffmpegThreads === 0 ? 'auto' : config.ffmpegThreads})`,
+      );
 
       await reportLiveProgress({
         status: VideoProcessingStatus.TRANSCODING,
@@ -239,17 +268,10 @@ export function createVideoTranscodeProcessor(
         hasAudio: probe.hasAudio,
       });
 
-      const { args, renditionsMeta } = buildFfmpegHlsArgs({
-        inputPath,
-        outputDir: hlsOutputDir,
-        probe,
-        ladder,
-        threads: config.ffmpegThreads,
-        hlsSegmentDurationSeconds: config.hlsSegmentDurationSeconds,
-      });
-
       let lastReportedPct = 15;
       let lastReportAt = Date.now();
+      let lastLoggedPct = 15;
+      const transcodeStart = Date.now();
 
       await runFfmpegWithProgress({
         args,
@@ -264,9 +286,20 @@ export function createVideoTranscodeProcessor(
               progressPercent: pct,
               processingStage: `Encoding HLS bitrates (${pct}%)`,
             });
+            if (pct - lastLoggedPct >= 10 || pct === 82) {
+              lastLoggedPct = pct;
+              console.log(
+                `[worker] Progress video=${videoId} v${version}: ${pct}% (${Math.round((now - transcodeStart) / 1000)}s elapsed)`,
+              );
+            }
           }
         },
       });
+      const transcodeMs = Date.now() - transcodeStart;
+
+      console.log(
+        `[worker] Packaging video=${videoId} v${version}: generating poster & uploading HLS segments (transcodeMs=${transcodeMs})`,
+      );
 
       await reportLiveProgress({
         status: VideoProcessingStatus.PACKAGING,
@@ -274,19 +307,30 @@ export function createVideoTranscodeProcessor(
         processingStage: 'Generating poster thumbnails and uploading HLS segments',
       });
 
+      const previewStart = Date.now();
       const previews = await generateVisualPreviews({
         inputPath,
         outputDir: hlsOutputDir,
         durationSeconds: probe.durationSeconds,
         ffmpegBin: config.ffmpegBin,
+        storyboardSpec,
       });
+      const previewMs = Date.now() - previewStart;
 
       const remotePrefix = `tenants/${tenantId}/videos/${videoId}/hls/v${version}`;
-      const { masterKey, dirByteSizes } =
+      const uploadStart = Date.now();
+      const { masterKey, dirByteSizes, totalOutputBytes } =
         await storage.uploadHlsDirectoryAtomically({
           localDir: hlsOutputDir,
           remotePrefix,
+          concurrency: config.uploadConcurrency,
         });
+      const uploadMs = Date.now() - uploadStart;
+      const totalMs = Date.now() - startedAt;
+
+      console.log(
+        `[worker] Transcode timings video=${videoId} v${version} totalMs=${totalMs} downloadMs=${downloadMs} probeMs=${probeMs} transcodeMs=${transcodeMs} previewMs=${previewMs} uploadMs=${uploadMs} rungs=${ladder.map((r) => r.name).join(',')} preset=${config.ffmpegPreset} scale=${config.ffmpegScaleFlags} video=${videoMode} audio=${audioMode} inBytes=${inputSizeBytes} outBytes=${totalOutputBytes ?? 0}`,
+      );
 
       const renditions: VideoRendition[] = renditionsMeta.map((meta, idx) => ({
         name: meta.name,

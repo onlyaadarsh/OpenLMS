@@ -20,6 +20,9 @@ import {
   Permission,
   PLANS,
   ADDITIONAL_STUDENT_PACK,
+  formatStorageBytes,
+  isTopPlanTier,
+  PlatformPlansConfigSchema,
   PreviewEmailInputSchema,
   resolvePermissionsForRoles,
   TenantRole,
@@ -38,27 +41,60 @@ describe('@openlms/types contracts', () => {
       'pro',
       'scale',
     ]);
+    expect(PLANS.free).toMatchObject({
+      maxVideoStorageBytes: 1024 ** 3,
+      maxHostedVideosPerAcademy: null,
+      maxVideoFileSizeBytes: null,
+    });
     expect(PLANS.starter).toMatchObject({
       monthlyPriceInr: 999,
       annualPriceInr: 9999,
       maxAcademies: 1,
       maxCoursesPerAcademy: 10,
       maxActiveStudentsPerMonth: 250,
-      maxHostedVideosPerAcademy: 50,
-      maxVideoFileSizeBytes: 500 * 1024 * 1024,
+      maxVideoStorageBytes: 20 * 1024 ** 3,
+      maxHostedVideosPerAcademy: null,
+      maxVideoFileSizeBytes: null,
       commissionPercent: 0,
     });
     expect(PLANS.pro).toMatchObject({
       monthlyPriceInr: 2499,
       annualPriceInr: 24999,
-      maxVideoFileSizeBytes: 1024 ** 3,
+      maxVideoStorageBytes: 50 * 1024 ** 3,
     });
     expect(PLANS.scale).toMatchObject({
       monthlyPriceInr: 5999,
       annualPriceInr: 59999,
       maxCoursesPerAcademy: null,
-      maxVideoFileSizeBytes: 2 * 1024 ** 3,
+      maxVideoStorageBytes: 1024 ** 4,
     });
+    expect(formatStorageBytes(512)).toBe('512 B');
+    expect(formatStorageBytes(20 * 1024 ** 3)).toBe('20 GB');
+    expect(formatStorageBytes(1024 ** 4)).toBe('1 TB');
+    expect(formatStorageBytes(null)).toBe('Unlimited');
+    expect(isTopPlanTier('scale', PLANS.scale)).toBe(true);
+    expect(isTopPlanTier('pro', PLANS.pro)).toBe(false);
+    expect(
+      PlatformPlansConfigSchema.parse({
+        version: 1,
+        plans: [
+          {
+            plan: 'starter',
+            label: 'Starter',
+            tagline: 'Grow',
+            maxAcademies: 1,
+            maxCourses: 10,
+            maxVideoStorageBytes: 20 * 1024 ** 3,
+            monthlyPriceInr: 999,
+            monthlyPriceUsd: 0,
+            customDomains: true,
+            edgeHosting: false,
+            hostingTarget: 'vps',
+            features: ['20 GB video storage'],
+          },
+        ],
+      }).plans[0].maxVideoStorageBytes,
+    ).toBe(20 * 1024 ** 3);
     expect(ADDITIONAL_STUDENT_PACK).toEqual({
       studentCount: 1000,
       monthlyPriceInr: 999,

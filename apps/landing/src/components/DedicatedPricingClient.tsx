@@ -6,12 +6,12 @@ import { BillingCycleToggle } from '@/components/BillingCycleToggle';
 import { useBillingContext } from '@/components/BillingProvider';
 import { Reveal } from '@/components/Reveal';
 import {
+  formatStorageBytes,
   TenantPlan,
   normalizePlanKey,
   type PlanEntitlements,
 } from '@openlms/types';
 import {
-  formatMaxMbOrGb,
   formatPlanLabel,
   getPlanRank,
   getUpgradeHighlights,
@@ -110,10 +110,11 @@ export function DedicatedPricingClient({
                     </span>
                   </div>
                   <div className="rounded-xl border border-line bg-canvas px-3.5 py-2.5 text-xs">
-                    <span className="text-ink-500">Hosted Videos &amp; Size: </span>
+                    <span className="text-ink-500">Video Storage: </span>
                     <span className="font-semibold text-ink-950">
-                      {currentEntitlements.maxVideos ?? 'Unlimited'} videos ·{' '}
-                      {formatMaxMbOrGb(currentEntitlements.maxVideoBytes)} max
+                      {currentEntitlements.maxVideoStorageBytes === null
+                        ? 'Unlimited'
+                        : `${formatStorageBytes(currentEntitlements.maxVideoStorageBytes)} per academy`}
                     </span>
                   </div>
                   <div className="rounded-xl border border-line bg-canvas px-3.5 py-2.5 text-xs">
@@ -290,7 +291,9 @@ export function DedicatedPricingClient({
                     Max {plan.maxAcademies}{' '}
                     {plan.maxAcademies === 1 ? 'Academy' : 'Academies'} ·{' '}
                     {plan.maxCourses ?? 'Unlimited'} Courses ·{' '}
-                    {formatMaxMbOrGb(plan.maxVideoBytes)}/video
+                    {plan.maxVideoStorageBytes === null
+                      ? 'Unlimited storage'
+                      : `${formatStorageBytes(plan.maxVideoStorageBytes)} storage`}
                   </div>
 
                   {upgradeHighlights.length > 0 ? (

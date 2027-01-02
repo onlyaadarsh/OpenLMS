@@ -178,7 +178,8 @@ services:
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
       S3_ENDPOINT: ${S3_ENDPOINT:-}
       WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-1}
-      FFMPEG_THREADS: ${FFMPEG_THREADS:-2}
+      FFMPEG_THREADS: ${FFMPEG_THREADS:-0}
+      FFMPEG_PRESET: ${FFMPEG_PRESET:-superfast}
     volumes:
       - ./apps/api/uploads:/app/uploads
     networks:

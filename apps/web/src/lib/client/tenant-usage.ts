@@ -209,12 +209,18 @@ export function useTenantUsage(tenantSlug?: string) {
       usage.coursesCount >= entitlements.maxCourses,
   );
 
-  const videoLimitReached = Boolean(
+  const videoStorageUsedBytes = usage?.videoStorageBytes ?? 0;
+  const videoStorageMaxBytes = enforced
+    ? (entitlements?.maxVideoStorageBytes ?? null)
+    : null;
+  const videoStorageRemainingBytes =
+    enforced && videoStorageMaxBytes !== null
+      ? Math.max(0, videoStorageMaxBytes - videoStorageUsedBytes)
+      : null;
+  const videoStorageLimitReached = Boolean(
     enforced &&
-      entitlements &&
-      usage &&
-      entitlements.maxVideos !== null &&
-      usage.videosCount >= entitlements.maxVideos,
+      videoStorageMaxBytes !== null &&
+      videoStorageUsedBytes >= videoStorageMaxBytes,
   );
 
   const customDomainsEnabled = usageSummary
@@ -244,12 +250,14 @@ export function useTenantUsage(tenantSlug?: string) {
     enforced,
     customDomainsEnabled,
     courseLimitReached,
-    videoLimitReached,
+    videoStorageUsedBytes,
+    videoStorageMaxBytes,
+    videoStorageRemainingBytes,
+    videoStorageLimitReached,
     customDomainsAllowed,
     customAuthProvidersAllowed,
     paymentGatewaysAllowed,
     whiteLabelSmtpAllowed,
-    maxVideoBytes: enforced ? entitlements?.maxVideoBytes : undefined,
     planLabel: usageSummary
       ? formatPlanBadgeLabel(usageSummary.plan, usageSummary.entitlements?.label)
       : null,

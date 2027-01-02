@@ -25,7 +25,7 @@ async function bootstrap() {
   const config = loadWorkerConfig();
 
   console.log(
-    `[worker] Connecting to MongoDB and Redis queue "${config.queueName}" (concurrency=${config.concurrency}, storage=${config.storageProvider})`,
+    `[worker] Connecting to MongoDB and Redis queue "${config.queueName}" (concurrency=${config.concurrency}, uploadConcurrency=${config.uploadConcurrency}, threads=${config.ffmpegThreads}, preset=${config.ffmpegPreset}, scale=${config.ffmpegScaleFlags}, ladder=${config.abrLadderMode}, passthrough=${config.videoPassthroughEnabled}, storage=${config.storageProvider})`,
   );
 
   await mongoose.connect(config.mongodbUri);

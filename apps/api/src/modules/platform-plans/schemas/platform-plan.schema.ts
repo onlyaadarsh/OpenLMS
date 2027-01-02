@@ -56,10 +56,13 @@ export class PlatformPlanRecord {
   max_courses: number | null;
 
   @Prop({ type: Number, default: null })
+  max_video_storage_bytes: number | null;
+
+  @Prop({ type: Number, default: null })
   max_videos: number | null;
 
-  @Prop({ type: Number, required: true, min: 1 })
-  max_video_bytes: number;
+  @Prop({ type: Number, default: null })
+  max_video_bytes: number | null;
 
   @Prop({ type: Boolean, default: false })
   custom_domains: boolean;

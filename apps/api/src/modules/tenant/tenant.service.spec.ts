@@ -495,6 +495,7 @@ describe('TenantService', () => {
           ]),
         countCoursesByTenant: jest.fn().mockResolvedValue(0),
         countVideosByTenant: jest.fn().mockResolvedValue(0),
+        sumVideoStorageBytesByTenant: jest.fn().mockResolvedValue(2 * 1024 ** 3),
       } as any,
       { listUserMemberships: jest.fn().mockResolvedValue([]) } as any,
       {} as any,
