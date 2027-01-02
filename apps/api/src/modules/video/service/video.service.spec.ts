@@ -476,4 +476,74 @@ describe('VideoService total video storage cap enforcement', () => {
       ForbiddenException,
     );
   });
+
+  it('signals cancellation via Redis key, Pub/Sub, and BullMQ before deleting storage', async () => {
+    const order: string[] = [];
+    const cacheService: any = {
+      set: jest.fn(async () => {
+        order.push('cache:set:cancel');
+      }),
+      publish: jest.fn(async () => {
+        order.push('cache:publish:cancel');
+        return true;
+      }),
+      del: jest.fn(async () => {
+        order.push('cache:del:progress');
+      }),
+    };
+    const videoRepo: any = {
+      findById: jest.fn().mockResolvedValue({
+        _id: VIDEO_ID,
+        tenant_id: TENANT_ID,
+        source_key: `tenants/${TENANT_ID}/videos/${VIDEO_ID}/source/vid.mp4`,
+        processing_version: 2,
+      }),
+      deleteById: jest.fn(async () => {
+        order.push('db:delete');
+        return true;
+      }),
+    };
+    const videoQueue: any = {
+      cancelTranscodeJob: jest.fn(async () => {
+        order.push('queue:cancel');
+        return { removed: true };
+      }),
+    };
+    const courseRepo: any = {
+      findLessonsReferencingVideo: jest.fn().mockResolvedValue([]),
+    };
+    const storageMock: any = {
+      deletePrefix: jest.fn(async () => {
+        order.push('storage:deletePrefix');
+      }),
+    };
+
+    const service = new VideoService(
+      new ConfigService({}),
+      videoRepo,
+      videoQueue,
+      { buildPlaybackDescriptor: jest.fn() } as any,
+      courseRepo,
+      storageMock,
+      cacheService,
+    );
+
+    const res = await service.deleteVideo(TENANT_ID, VIDEO_ID, false);
+    expect(res).toEqual({ deleted: true, referencedLessons: 0 });
+    expect(cacheService.set).toHaveBeenCalledWith(
+      `video:cancel:${TENANT_ID}:${VIDEO_ID}`,
+      expect.objectContaining({ version: 2 }),
+      3600,
+    );
+    expect(cacheService.publish).toHaveBeenCalledWith('video:cancel:events', {
+      tenantId: TENANT_ID,
+      videoId: VIDEO_ID,
+      version: 2,
+      reason: 'deleted',
+    });
+    expect(videoQueue.cancelTranscodeJob).toHaveBeenCalledWith(VIDEO_ID, 2);
+    expect(order.indexOf('cache:set:cancel')).toBeLessThan(
+      order.indexOf('storage:deletePrefix'),
+    );
+  });
 });

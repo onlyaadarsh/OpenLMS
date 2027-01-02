@@ -87,6 +87,25 @@ export class CacheService implements OnModuleInit, OnModuleDestroy {
     return Boolean(this.redis && this.redisReady);
   }
 
+  async publish(channel: string, payload: unknown): Promise<boolean> {
+    if (!this.redis || !this.redisReady) {
+      return false;
+    }
+
+    const fullChannel = this.namespacedKey(channel);
+    try {
+      const message =
+        typeof payload === 'string' ? payload : JSON.stringify(payload);
+      await this.redis.publish(fullChannel, message);
+      return true;
+    } catch (err) {
+      this.logger.warn(
+        `Redis PUBLISH failed on ${channel}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return false;
+    }
+  }
+
   async subscribe(
     channel: string,
     onMessage: (rawMessage: string) => void,

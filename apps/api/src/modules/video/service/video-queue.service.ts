@@ -87,4 +87,34 @@ export class VideoQueueService implements OnModuleInit, OnModuleDestroy {
     await this.queue.add('transcode-hls', payload, { jobId });
     return { queued: true, jobId };
   }
+
+  async cancelTranscodeJob(
+    videoId: string,
+    version?: number,
+  ): Promise<{ removed: boolean }> {
+    if (!this.queue || !version) {
+      return { removed: false };
+    }
+
+    const jobId = `video-${videoId}-v${version}`;
+    try {
+      const job = await this.queue.getJob(jobId);
+      if (!job) {
+        return { removed: false };
+      }
+      const state = await job.getState();
+      if (state === 'waiting' || state === 'delayed' || state === 'prioritized') {
+        await job.remove();
+        this.logger.log(`Removed queued BullMQ job ${jobId} (state=${state})`);
+        return { removed: true };
+      }
+      return { removed: false };
+    } catch (err) {
+      // Active/locked jobs cannot be removed from BullMQ directly; stopped via Redis Pub/Sub
+      this.logger.warn(
+        `Could not remove BullMQ job ${jobId}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return { removed: false };
+    }
+  }
 }

@@ -16,6 +16,7 @@ import * as path from 'path';
 import uniqid from 'uniqid';
 import {
   ALLOWED_VIDEO_MIME_TYPES,
+  buildVideoCancelKey,
   buildVideoProgressCacheKey,
   buildVideoProgressChannel,
   CompleteVideoUploadInput,
@@ -26,7 +27,9 @@ import {
   PLANS,
   RequestVideoPartUrlsInput,
   UpdateVideoAssetInput,
+  VIDEO_CANCEL_CHANNEL,
   VideoAssetSummary,
+  VideoCancelEvent,
   VideoCaptionTrack,
   VideoProcessingStatus,
   VideoTranscodeLiveProgress,
@@ -763,7 +766,17 @@ export class VideoService implements OnModuleInit, OnModuleDestroy {
       );
     }
 
-    const nextVersion = Number(video.processing_version || 1) + 1;
+    const previousVersion = Number(video.processing_version || 1);
+    const nextVersion = previousVersion + 1;
+
+    await this.cacheService?.publish?.(VIDEO_CANCEL_CHANNEL, {
+      tenantId,
+      videoId,
+      version: previousVersion,
+      reason: 'superseded',
+    } satisfies VideoCancelEvent);
+    await this.videoQueue.cancelTranscodeJob?.(videoId, previousVersion);
+
     const { jobId } = await this.videoQueue.enqueueTranscode({
       videoId,
       tenantId,
@@ -865,6 +878,21 @@ export class VideoService implements OnModuleInit, OnModuleDestroy {
         `This video is still used by ${refs.length} course lesson(s). Detach it first or pass force=true to delete anyway.`,
       );
     }
+
+    // Signal cancellation BEFORE deleting storage so an active worker cannot upload orphaned segments
+    const activeVersion = Number(video.processing_version || 1);
+    await this.cacheService?.set?.(
+      buildVideoCancelKey(tenantId, videoId),
+      { cancelledAt: new Date().toISOString(), version: activeVersion },
+      3600,
+    );
+    await this.cacheService?.publish?.(VIDEO_CANCEL_CHANNEL, {
+      tenantId,
+      videoId,
+      version: activeVersion,
+      reason: 'deleted',
+    } satisfies VideoCancelEvent);
+    await this.videoQueue.cancelTranscodeJob?.(videoId, activeVersion);
 
     if (video.upload_id && this.storage.abortMultipartUpload) {
       await this.storage
